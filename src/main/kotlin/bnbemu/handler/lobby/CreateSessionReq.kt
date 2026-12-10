@@ -6,9 +6,11 @@ import bnbemu.netty.DecodeCipherStr
 import bnbemu.netty.NettyServer
 import bnbemu.netty.PKTHandler
 import bnbemu.packet.ClientStage
+import bnbemu.server.LobbyRooms
 import bnbemu.server.Room
 import bnbemu.server.RoomMode
 import bnbemu.server.sendRoomEntryChain
+import bnbemu.server.toRoomEntry
 import bnbemu.service.player
 import org.tinylog.kotlin.Logger
 
@@ -22,7 +24,10 @@ val CreateSessionReq = PKTHandler { c ->
     val ruleId = Decode4
 
     val roomLoop = runCatching { c.ch.eventLoop() }.getOrElse { NettyServer.workerGroup.next() }
+    val ownerUserId = c.player?.userId ?: 0
     val room = Room.enter(Room(executor = roomLoop)).apply {
+        sessionId = LobbyRooms.allocateSessionId()
+        this.ownerUserId = ownerUserId
         sessionMode = mode
         this.sessionType = sessionType
         this.ruleId = ruleId
@@ -55,4 +60,6 @@ val CreateSessionReq = PKTHandler { c ->
 
     sendRoomEntryChain(c, room)
     c.stage = ClientStage.Room.value
+    // 建房者已经切入房间舞台；把新房广播给仍在大厅的其他玩家（op 86 add）。
+    LobbyRooms.publish(room, room.toRoomEntry(ownerUserId), creator = c)
 }

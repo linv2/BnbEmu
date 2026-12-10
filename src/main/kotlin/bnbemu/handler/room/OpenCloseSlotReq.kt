@@ -17,6 +17,7 @@ import bnbemu.server.SlotOccupant
 import bnbemu.server.bomber
 import bnbemu.server.color
 import bnbemu.server.state
+import bnbemu.server.syncLobby
 
 // ============================================================================
 // 踢出电脑敌人 / 打开关闭槽位 (OpenCloseSlotReq)
@@ -53,6 +54,7 @@ val OpenCloseSlotReq = PKTHandler { c ->
             handleClientAiToggle(room, c, slotIdx, isClosing)
         }
     }
+    room.syncLobby()
 }
 
 /**

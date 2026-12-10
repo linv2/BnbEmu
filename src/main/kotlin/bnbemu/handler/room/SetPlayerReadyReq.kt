@@ -8,6 +8,7 @@ import bnbemu.server.FLAG_CHIEF
 import bnbemu.server.FLAG_READY
 import bnbemu.server.Room
 import bnbemu.server.state
+import bnbemu.server.syncLobby
 import bnbemu.service.player
 
 // ============================================================================
@@ -50,4 +51,5 @@ val SetPlayerReadyReq = PKTHandler { c ->
     } else {
         c.send(pkt)
     }
+    room.syncLobby()
 }

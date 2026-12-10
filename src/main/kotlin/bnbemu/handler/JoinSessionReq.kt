@@ -15,8 +15,8 @@ import bnbemu.packet.SYSTEM_CHAT_SENDER
 import bnbemu.packet.lobby.JoinSessionResult
 import bnbemu.packet.lobby.lobbyRosterFor
 import bnbemu.packet.user.MyPageSlots
-import bnbemu.packet.lobby.RoomList
 import bnbemu.packet.lobby.SessionList
+import bnbemu.server.LobbyRooms
 import bnbemu.packet.shop.ShopPackageMap
 import bnbemu.packet.shop.ShopStringTable
 import bnbemu.packet.shop.ShopVersion
@@ -107,7 +107,7 @@ val JoinSessionReq = PKTHandler { c ->
         // op 122 是抓包线序里原服自己的 Lucci 同步（不是给 op 20 兜底），这里保留以对齐 seq；
         // op 20 第 8 栏现在也带同一个值，两者谁先谁后都不再影响余额。
         UserDynamicInfoValue(0, lucci), FxConfig(), DynamicMapInfo(),
-        RoomList(),
+        LobbyRooms.roomList(),
         ShopStringTable(), ShopPackageMap(), ChannelsGameState(tailOnes = 2),
         // ⚠️ op 20 (UserDynamicInfo) 是本機玩家動態檔案快照:
         //    第 12 欄 = 角色 ID, 必須按當前角色生成；第 8 欄 = Lucci (整包快照, 发 0 会清零余额)。

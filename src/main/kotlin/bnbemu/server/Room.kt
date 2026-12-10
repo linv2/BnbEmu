@@ -83,6 +83,9 @@ class Room(
 
     var sessionId = DEFAULT_SESSION_ID
 
+    /** 房主账号 ID（op 87/86 的 handle，建房时固定；后续换房主不改变房间列表键）。 */
+    var ownerUserId = 0
+
     /** sub_517233 的 a4: 0 = 练习 / AI 房, 1 = 普通房 */
     var sessionMode = 0
 
@@ -350,6 +353,7 @@ class Room(
             BC(*packets.toTypedArray())
         }
 
+        syncLobby()
         Logger.info(
             "[Room] 服务端 Bot 入座 slot=$targetIdx name='${profile.charName}' userId=${profile.userId} " +
                 "brain='$brainId' bomber=${slot.bomber.toInt()} color=${slot.color.toInt()} ready=$ready"
@@ -375,6 +379,7 @@ class Room(
         if (broadcast && uniqueClients.any()) {
             BC(RemovePlayer(slotId = slotIdx, userId = bot.profile.userId, banned = banned))
         }
+        syncLobby()
         Logger.info("[Room] 服务端 Bot 离座 slot=$slotIdx name='${bot.profile.charName}' banned=$banned")
         return true
     }
@@ -436,6 +441,7 @@ class Room(
         if (broadcast && uniqueClients.any()) {
             BC(SetPlayerReadyResult(slotId = slotIdx, slot = slot))
         }
+        syncLobby()
         return true
     }
 
@@ -517,6 +523,7 @@ class Room(
         }
 
         if (broadcast && packets.isNotEmpty()) BC(*packets.toTypedArray())
+        syncLobby()
         return removable
     }
 
@@ -619,6 +626,7 @@ class Room(
             }
             battle = session
         }
+        syncLobby()
         newBattle.start()
         return newBattle
     }
@@ -663,6 +671,7 @@ class Room(
         } else if (!force) {
             return false
         }
+        syncLobby()
 
         // 回房前由每个服务端 Bot 的房间大脑刷新准备态（默认自动重新准备）
         slots.forEachIndexed { idx, slot ->
@@ -814,6 +823,7 @@ class Room(
     /** 销毁当前房间：终止活跃战斗会话并清空全部槽位引用。 */
     fun destroy() {
         assertInEventLoop()
+        LobbyRooms.remove(this)
         battle?.destroy()
         battle = null
         slots.forEach { it.clear() }
