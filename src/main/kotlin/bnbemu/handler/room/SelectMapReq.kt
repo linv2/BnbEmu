@@ -5,6 +5,7 @@ import bnbemu.netty.Decode4
 import bnbemu.netty.PKTHandler
 import bnbemu.packet.room.SelectMap
 import bnbemu.server.Room
+import bnbemu.server.syncLobby
 import org.tinylog.kotlin.Logger
 
 // CPrepareStage 发送选图请求 (CA.exe 0x51c60f): Encode2(themeId) + Encode4(mapId)
@@ -19,6 +20,7 @@ val SelectMapReq = PKTHandler { c ->
         room.themeId = themeId
         room.mapId = mapId
         room.activeMapId = mapId
+        room.syncLobby()
         // 先回 op 108 解掉客户端的选图等待锁并刷新地图 UI, 再做人数上限调整。
         room BC SelectMap(result = 0, themeId = themeId, mapId = mapId)
         // 4 人图 (如 mapId=8 Wriggle01) 容不下练习房默认的 1 真人 + 7 AI:
@@ -31,6 +33,7 @@ val SelectMapReq = PKTHandler { c ->
         val room = Room.current ?: return@PKTHandler
         room.mapId = map
         room.activeMapId = map
+        room.syncLobby()
         room BC SelectMap(result = 0, themeId = 0, mapId = map)
         room.applyMapPlayerLimit(map)
     } else {

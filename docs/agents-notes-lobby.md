@@ -79,3 +79,15 @@
     回归见 `src/test/kotlin/bnbemu/netty/EnterSessionResultTest.kt`。
 
 - **大厅聊天（C→S op 18 → S→C op 21 / op 23）**：参见 `handler/lobby/ChatMsgReq.kt` 与 `packet/ChatMessage.kt`（客户端发送 `E1(chatType) + E1(1) + DecodeTokenStr(文字)`；全体回 S→C op 21 `EncodeCipherStr("$name : $text") + E1(0)`，大厅/房间/对局共用；队伍回 S→C op 23 `EncodeCipherStr("$name : $text")`）。
+
+- **房间列表实时同步（S→C op 86 `RoomListUpdate`，2026-12-10 实现）**：
+  - 线格式 `E2(更新条数) E2(增删条数)` + 两段各自 `Encode4(len) + ssdEncode(buildSsdBlock(明文流))`；
+    更新段每条 `u16le 房号 + u32le handle + u16le mask + 按位置位顺序的字段`，增删段每条
+    `u8 isAdd + u16le 房号 + u32le handle (+ 建房时 10 个定长字段)`。客户端解析链
+    `CLobbyStage::OnPacket case 86 → sub_510078 → sub_504974 / sub_504FE4`，末尾 `sub_50FC1C` 刷新列表 UI。
+    完整字段表与抓包样例见 `packet/lobby/RoomListUpdate.kt`。
+  - 全局不可变快照注册表 `server/LobbyRooms.kt` 统一发布：建房广播 add、改名/选图/人数/准备/开局/回房广播
+    增量 update、销毁广播 remove；新进大厅的 op 87 全量列表也改取实时快照。
+    `Room.current` 仍是单房间，房号按连接递增分配（从抓包默认值 75 起），handle = 房主 userId。
+  - 回归：`src/test/kotlin/bnbemu/netty/LobbyRoomSyncTest.kt`（3 项，含三 opcode 逐字段解码与双客户端模拟）。
+    ⚠️ C→S op 76（点击列表中的房间请求加入）仍未实现，目前别的大厅玩家能看到房间但点进去无应答。
