@@ -3,6 +3,7 @@ package bnbemu.packet
 import bnbemu.codec.*
 import bnbemu.netty.PKT
 import bnbemu.codec.ssdEncode
+import bnbemu.utils.ServerConfig
 import java.io.ByteArrayOutputStream
 
 // server = CCenterProcess::MakeChannelsExtraInfoPacket
@@ -79,7 +80,7 @@ class ChannelEntry(
     val maxCount: Int,
     val channelGrade: Int = CHANNEL_GRADE_NORMAL,
     val mapNo: Int = 0x0A,
-    val ip: String = "127.0.0.1",
+    val ip: String = ServerConfig.current.network.serverIp,
     val subMapNo: Int = 0,
     val bigMap: Boolean = false,
     val state: Int = 0,

@@ -9,6 +9,12 @@ showDecValue: false
 database:
   path: "./bnb.db"
 
+# 网络：对外宣告的服务器 IP（op1/op11/op7 里告诉客户端要连的地址）
+# 本地单机默认 127.0.0.1；部署到公网服务器时改成公网 IP，battleUdpHost 也同步改
+network:
+  serverIp: "127.0.0.1"
+  battleUdpHost: "127.0.0.1"
+
 # 新建单机存档的默认玩家数值
 player:
   defaultLucci: 1234567

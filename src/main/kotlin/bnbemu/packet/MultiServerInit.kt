@@ -4,6 +4,7 @@ import bnbemu.codec.*
 import bnbemu.netty.PKT
 import bnbemu.codec.buildSsdBlock
 import bnbemu.codec.ssdEncode
+import bnbemu.utils.ServerConfig
 import java.io.ByteArrayOutputStream
 
 // ============================================================================
@@ -60,8 +61,8 @@ data class MultiServerEntry(
 
 /** 登录服务器条目（客户端 `_LOGINSERVER`，36 B = std::string 28 + u16 port + u8 flag） */
 data class LoginServerEntry(
-    /** 登录服务器 IPv4。改地址须与 `tools/client/patch_ip.py`（客户端二进制侧）同步 */
-    val ip: String = "127.0.0.1",
+    /** 登录服务器 IPv4，默认取 Config.yaml network.serverIp。改地址须与 `tools/client/patch_ip.py`（客户端二进制侧）同步 */
+    val ip: String = ServerConfig.current.network.serverIp,
     /** 端口，抓包 3838（0x0EFE） */
     val port: Int = 3838,
     /**
@@ -76,9 +77,9 @@ internal val EN_MULTI_SERVERS = listOf(
     MultiServerEntry(name = "PopTag", label = "Main Server"),
 )
 
-/** 抓包 login 服务器表（一条 3838）；IP 已按模拟器需要改成回环地址 */
+/** 抓包 login 服务器表（一条 3838）；IP 取 Config.yaml network.serverIp，默认回环地址 */
 internal val EN_LOGIN_SERVERS = listOf(
-    LoginServerEntry(ip = "127.0.0.1", port = 3838, flag = 0),
+    LoginServerEntry(ip = ServerConfig.current.network.serverIp, port = 3838, flag = 0),
 )
 
 /** info 流末字节：当前服务器序号（抓包 0） */

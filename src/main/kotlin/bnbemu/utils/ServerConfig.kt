@@ -43,6 +43,8 @@ data class PlayerDefaultsConfig(
 )
 
 data class NetworkConfig(
+    /** 对外宣告的服务器 IP：op1/op11/op7 里告诉客户端要连的地址。本地单机默认 127.0.0.1，部署到公网服务器时在 Config.yaml 里改成公网 IP。 */
+    val serverIp: String = "127.0.0.1",
     val battleUdpHost: String = "127.0.0.1",
     val battleUdpBasePort: Int = 3840,
 )
@@ -166,6 +168,7 @@ object ServerConfig {
             ),
             battle = parseBattleConfig(battleNode, defaults.battle, sourceName),
             network = NetworkConfig(
+                serverIp = networkNode.str("serverIp", defaults.network.serverIp, sourceName),
                 battleUdpHost = networkNode.str("battleUdpHost", defaults.network.battleUdpHost, sourceName),
                 battleUdpBasePort = networkNode.int("battleUdpBasePort", defaults.network.battleUdpBasePort, sourceName)
                     .coerceIn(1024, 65500),
