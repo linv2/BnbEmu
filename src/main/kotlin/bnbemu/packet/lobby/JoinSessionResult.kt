@@ -1,8 +1,10 @@
 package bnbemu.packet.lobby
 
 import bnbemu.codec.encodeName
+import bnbemu.netty.ClientSocket
 import bnbemu.netty.PKT
 import bnbemu.netty.SendPacketBase
+import bnbemu.service.player
 
 // 大廳名冊 — S→C op 81 (enter-channel.pcap seq=151, 101B 載荷; 4 個週期樣本位元組全同)
 // 結構: E4(人數 N) + N × [E1(槽位序號) E4(帳號數值) E2(名長) 角色名令牌]
@@ -12,6 +14,22 @@ import bnbemu.netty.SendPacketBase
 fun JoinSessionResult(entries: List<RosterEntry>) = PKT {
     Encode4(entries.size)
     entries.forEachIndexed { i, e -> e.Encode(this, i) }
+}
+
+/**
+ * 按当前真实大厅在线玩家生成 op 81 名册（多人模式用）。
+ * 请求者本人一定在内（不在大厅列表里时补上）；无在线玩家时回落
+ * 抓包样本名册，保持回放测试的逐字节行为不变。客户端名册槽位
+ * 数组按样本为 8，超出的截断。
+ */
+fun liveLobbyRoster(selfName: String, selfUserId: Int): List<RosterEntry> {
+    val live = ClientSocket.lobbyClients()
+        .mapNotNull { c -> c.player?.let { RosterEntry(it.charName, it.userId) } }
+        .toMutableList()
+    if (live.none { it.accountId == selfUserId }) {
+        live += RosterEntry(selfName, selfUserId)
+    }
+    return live.take(8).ifEmpty { lobbyRosterFor(selfName, selfUserId) }
 }
 
 /**

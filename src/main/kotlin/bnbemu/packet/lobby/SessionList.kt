@@ -1,8 +1,10 @@
 package bnbemu.packet.lobby
 
 import bnbemu.codec.encodeName
+import bnbemu.netty.ClientSocket
 import bnbemu.netty.PKT
 import bnbemu.netty.SendPacketBase
+import bnbemu.service.player
 
 // 频道在线用户列表 — op 72 (enter-channel.pcap 线序 seq=73)
 // 条目 = E2(len)+角色名令牌(encodeName) + 16 个固定栏位; JoinSessionResult 以同一令牌指名进房玩家
@@ -10,6 +12,16 @@ fun SessionList(entries: List<SessionEntry> = EN_SAMPLE_ENTRIES) = PKT {
     Encode2(0)
     Encode1(entries.size)
     entries.forEach { it.Encode(this) }
+}
+
+/**
+ * 按当前真实在线玩家生成 op 72 条目（多人模式用）。
+ * 无在线玩家时回落抓包样本条目，保持回放测试的逐字节行为不变。
+ */
+fun liveSessionEntries(): List<SessionEntry> {
+    val live = ClientSocket.connectedClients()
+        .mapNotNull { c -> c.player?.let { SessionEntry(it.charName, it.level) } }
+    return live.ifEmpty { EN_SAMPLE_ENTRIES }
 }
 
 class SessionEntry(

@@ -142,5 +142,9 @@ class ClientSocket : SimpleChannelInboundHandler<ByteBuf>() {
             activeSockets.filter {
                 it.isConnected && it.playerId != null && it.stage == ClientStage.Lobby.value
             }
+
+        /** 所有已绑定玩家档案的活跃连线（供频道用户列表 / 名册取真实在线玩家）。 */
+        fun connectedClients(): List<ClientSocket> =
+            activeSockets.filter { it.isConnected && it.playerId != null }
     }
 }

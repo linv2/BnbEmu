@@ -14,7 +14,8 @@ import bnbemu.packet.ItemDef
 import bnbemu.packet.ChatSystemNotice
 import bnbemu.packet.SYSTEM_CHAT_SENDER
 import bnbemu.packet.lobby.JoinSessionResult
-import bnbemu.packet.lobby.lobbyRosterFor
+import bnbemu.packet.lobby.liveLobbyRoster
+import bnbemu.packet.lobby.liveSessionEntries
 import bnbemu.packet.user.MyPageSlots
 import bnbemu.packet.lobby.SessionList
 import bnbemu.server.LobbyRooms
@@ -128,10 +129,10 @@ val JoinSessionReq = PKTHandler { c ->
         ), ShopVersion(), CoupleStateSync(), WelcomeNotice(),
         UserInventoryInfo(),
         JoinSessionResult(
-            player?.let { lobbyRosterFor(it.charName, it.userId) }
-                ?: lobbyRosterFor(PlayerService.activeProfile.charName, PlayerService.activeProfile.userId)
+            player?.let { liveLobbyRoster(it.charName, it.userId) }
+                ?: liveLobbyRoster(PlayerService.activeProfile.charName, PlayerService.activeProfile.userId)
         ),
-        SessionList(),
+        SessionList(liveSessionEntries()),
         ChatSystemNotice(CHANNEL_OPEN_SOURCE_NOTICE),
     )
     if (debugMode) {
