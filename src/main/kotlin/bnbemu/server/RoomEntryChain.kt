@@ -3,6 +3,7 @@ package bnbemu.server
 import bnbemu.codec.encodeName
 import bnbemu.domain.MAX_SESSION_SLOTS
 import bnbemu.netty.ClientSocket
+import bnbemu.netty.PKT
 import bnbemu.packet.SessionInfoResult
 import bnbemu.packet.UserSimpleInfoResult
 import bnbemu.packet.WelcomeNotice
@@ -26,19 +27,45 @@ import bnbemu.service.protocolProfile
 /**
  * 整条「进房间」S→C 推送链（按 [Room.mode] 分流）。
  */
-fun sendRoomEntryChain(c: ClientSocket, room: Room, init: Boolean = true) {
+fun sendRoomEntryChain(
+    c: ClientSocket,
+    room: Room,
+    init: Boolean = true,
+    selfSlots: Collection<Int> = listOf(0),
+    entryResult: PKT = EnterSessionResult(sessionId = room.sessionId, sessionType = room.sessionType),
+) {
     val player = c.player ?: PlayerService.activeProfile
     val roomEntry = room.toRoomEntry(fallbackUserId = player.userId)
-    c.send(
+    val selfSlotIds = selfSlots
+        .filter { it in room.slots.indices && room.slots[it].isProtocolHuman }
+        .distinct()
+        .ifEmpty { listOf(0) }
+    val sentPlayerSlots = selfSlotIds.toMutableSet()
+    val initialPackets = mutableListOf<PKT>(
         RoomList(listOf(roomEntry)),
-        // 进房结果 (op 83): 房型必须原样回显, 客户端 0x0068626F 存进 CFxContext[0x570]。
-        EnterSessionResult(sessionId = room.sessionId, sessionType = room.sessionType),
+        // 进房结果 (op 83 指定房 / op 84 快速匹配): 房型必须原样回显。
+        entryResult,
         UserSimpleInfoResult(), SessionInfoResult(userId = player.userId, session = encodeName(player.charName)),
         // op 113 房名同步: 客户端把字符串直接写进会话对象 +0x1C4 并刷新房间标题。
         // 必须发 room.name 而不是空串 —— 空串会把 op 87/op 83 刚填好的房名清掉（变空白）。
         RoomName(room.name),
-        SetPlayer(slotId = 0, slot = room.slots[0], player = room.slots[0].protocolProfile ?: c.player),
     )
+    selfSlotIds.forEach { slotIdx ->
+        val slot = room.slots[slotIdx]
+        initialPackets += SetPlayer(slotId = slotIdx, slot = slot, player = slot.protocolProfile ?: c.player)
+    }
+    // 加入房间时，客户端还需要看到已在房内的其他真人；建房链默认只有 slot 0，不改变既有线序。
+    if (selfSlotIds != listOf(0)) {
+        room.slots.indices
+            .filter { it !in sentPlayerSlots && room.slots[it].isProtocolHuman }
+            .forEach { slotIdx ->
+                val slot = room.slots[slotIdx]
+                val profile = slot.protocolProfile ?: return@forEach
+                initialPackets += SetPlayer(slotId = slotIdx, slot = slot, player = profile)
+                sentPlayerSlots += slotIdx
+            }
+    }
+    c.send(*initialPackets.toTypedArray())
     if (init) {
         c.send(SelectMap(result = 0, themeId = room.themeId, mapId = room.mapId))
     }
@@ -94,7 +121,7 @@ fun sendRoomEntryChain(c: ClientSocket, room: Room, init: Boolean = true) {
                 val s = room.slots[slotIdx]
                 if (!s.isProtocolHuman) continue
                 val profile = s.protocolProfile ?: continue
-                if (slotIdx != 0) {
+                if (slotIdx !in sentPlayerSlots) {
                     c.send(SetPlayer(slotId = slotIdx, slot = s, player = profile))
                 }
                 c.send(

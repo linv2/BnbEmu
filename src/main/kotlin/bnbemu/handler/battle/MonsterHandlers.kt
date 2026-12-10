@@ -11,7 +11,7 @@ import bnbemu.server.Room
 import org.tinylog.kotlin.Logger
 
 private fun activeMonsterController(c: ClientSocket): MonsterBattleController? {
-    val room = Room.current ?: return null
+    val room = c.room ?: return null
     if (room.uniqueClients.none { it === c }) return null
     return room.battle?.monster
 }
@@ -168,7 +168,7 @@ val MonsterCreateReq = PKTHandler { c ->
     val type = Decode2
     val encodedInit = ByteArray(24)
     readBytes(encodedInit)
-    val room = Room.current ?: return@PKTHandler
+    val room = c.room ?: return@PKTHandler
     val ownerSlot = room.slots.indexOfFirst { it.humanClient === c }
     if (ownerSlot < 0) return@PKTHandler
     room.battle?.monster?.onCreate(type, encodedInit, ownerSlot)

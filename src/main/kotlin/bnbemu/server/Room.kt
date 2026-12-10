@@ -15,6 +15,7 @@ import bnbemu.netty.BattleUdpBridge
 import bnbemu.netty.ClientSocket
 import bnbemu.netty.NettyServer.workerGroup
 import bnbemu.netty.PKT
+import bnbemu.packet.ChangeStage
 import bnbemu.packet.ClientStage
 import bnbemu.packet.battle.BackToRoom
 import bnbemu.packet.battle.GameResultSlotSnapshot
@@ -79,6 +80,10 @@ class Room(
 
     /** 当前活跃的战斗会话；仅在进入战斗（[startGame]）时创建，回到房间（[backToRoom]）或销毁房间（[destroy]）时销毁并置 null。 */
     var battle: BattleSession? = null
+        private set
+
+    /** 房主在对局中离开：等本局结算、所有玩家回房/大厅后再解散房间。 */
+    var dissolveAfterBattle = false
         private set
 
     var sessionId = DEFAULT_SESSION_ID
@@ -278,6 +283,129 @@ class Room(
         val effectiveBomber = CharacterRules.resolveEffectiveBomber(chosenBomber, player)
         PlayerService.selectBomber(player.userId, effectiveBomber)
         return effectiveBomber
+    }
+
+    /**
+     * 真实玩家加入房间（C→S op 76 的服务端落库步骤）。
+     *
+     * 房号/handle 的校验由 handler 负责，这里只负责
+     * 选座与状态重置。练习房替换客户端 AI；激战/怪物模式只开放 1..3 真人槽；
+     * 普通 PvP 替换最先入座的服务端 Bot / 空槽。
+     *
+     * @return 本次占用的槽号列表；房间已开局、没有足够槽位或该连接已在房内时返回 null
+     */
+    fun joinHuman(
+        player: PlayerProfile,
+        client: ClientSocket,
+        playerCount: Int,
+        requestedBombers: List<Int>,
+    ): List<Int>? {
+        assertInEventLoop()
+        if (battle != null) return null
+
+        val count = playerCount.coerceIn(1, MAX_SESSION_SLOTS)
+        val existing = slots.indices.filter { slots[it].humanClient === client }
+        if (existing.isNotEmpty()) return null
+
+        val vacantChiefSlot =
+            slots[0].occupant is SlotOccupant.Empty && (slots[0].state.toInt() and FLAG_CHIEF) != 0
+        val candidateRange = when (mode) {
+            RoomMode.PRACTICE, RoomMode.NORMAL_PVP ->
+                // 房主退回大厅后 0 号槽保留 FLAG_CHIEF 且空着，下一位加入者直接坐房主位
+                if (vacantChiefSlot) 0 until MAX_SESSION_SLOTS else 1 until MAX_SESSION_SLOTS
+            RoomMode.AI_BATTLE, RoomMode.MONSTER -> 1..3
+        }
+        val candidates = candidateRange
+            .filter { slots[it].occupant !is SlotOccupant.Human }
+            .take(count)
+        if (candidates.size < count) return null
+
+        val chiefColor = slots[chiefSlotIndex()].color.toInt() and SLOT_COLOR_MASK
+        val effectiveBombers = ArrayList<Int>(count)
+        candidates.forEachIndexed { indexInGroup, slotIdx ->
+            val slot = slots[slotIdx]
+            val wasServerBot = slot.occupant is SlotOccupant.ServerBot
+            val wasChief = (slot.state.toInt() and FLAG_CHIEF) != 0
+            val previousColor = slot.color.toInt() and SLOT_COLOR_MASK
+            val requested = requestedBombers.getOrNull(indexInGroup)
+                ?: requestedBombers.firstOrNull()
+                ?: player.bomber
+            val chosen = if (requested in 0..15) requested else player.bomber
+            val effective = CharacterRules.resolveEffectiveBomber(chosen, player)
+            effectiveBombers += effective
+
+            slot.assignHuman(player.userId, client)
+            slot.state = 0
+            slot.bomber = effective
+            slot.color = when {
+                wasChief -> 0
+                mode == RoomMode.NORMAL_PVP ->
+                    if (wasServerBot || previousColor != 0) previousColor else defaultOpponentColor(chiefColor)
+                else -> 8 // PRACTICE / AI_BATTLE / MONSTER
+            }
+        }
+
+        effectiveBombers.firstOrNull()?.let { PlayerService.selectBomber(player.userId, it) }
+        syncLobby()
+        return candidates
+    }
+
+    /**
+     * 该连接是否为「房主」= 最初创建房间的玩家（[ownerUserId]）。
+     * 创建者离开后若房内仍有真人，房主位转交给第一个留下的玩家；房内无人则房间解散。
+     */
+    fun isOwner(client: ClientSocket): Boolean {
+        val owner = ownerUserId
+        if (owner != 0) return slots.any { it.humanClient === client && it.humanUserId == owner }
+        return slots.indexOfFirst { it.humanClient === client } == 0
+    }
+
+    /**
+     * 真人玩家主动退回大厅：只释放该连接占用的槽位并通知房内其他人，
+     * **保留房间实例与 [LobbyRooms] 快照**，这样退回大厅后房间仍在列表里、可再次加入。
+     * 必须在所属 [executor] 内调用（用 [Room.leaveToLobby] 投递）。
+     *
+     * @return 本次释放的槽号列表
+     */
+    fun leaveMember(client: ClientSocket): List<Int> {
+        assertInEventLoop()
+        val released = slots.indices.filter { slots[it].humanClient === client }
+        if (released.isEmpty()) return emptyList()
+
+        val remainingClients = uniqueClients.filter { it !== client }.toList()
+        val ownerLeaving = isOwner(client)
+        val packets = mutableListOf<PKT>()
+        released.forEach { idx ->
+            val slot = slots[idx]
+            val userId = slot.humanUserId ?: 0
+            val keepFlags = slot.state.toInt() and FLAG_CHIEF
+            slot.clear()
+            slot.state = keepFlags
+            slot.bomber = 0
+            slot.color = 0
+            packets += RemovePlayer(slotId = idx, userId = userId, banned = false)
+        }
+
+        // 创建者离开但房内还有真人：把 FLAG_CHIEF 转给第一个留下的玩家，房间继续可用。
+        if (ownerLeaving) {
+            val newChief = slots.indices.firstOrNull { slots[it].occupant is SlotOccupant.Human }
+            if (newChief != null) {
+                val slot = slots[newChief]
+                slot.state = slot.state.toInt() or FLAG_CHIEF
+                slot.protocolProfile?.let { profile ->
+                    packets += SetPlayer(slotId = newChief, slot = slot, player = profile)
+                }
+                Logger.info("[Room] 房主离开，房主位转交 slot=$newChief room=$sessionId")
+            }
+        }
+
+        remainingClients.forEach { it.send(*packets.toTypedArray()) }
+        syncLobby()
+        Logger.info(
+            "[Room] 玩家退回大厅，房间保留 room=$sessionId slots=$released " +
+                "剩余连接=${remainingClients.size}"
+        )
+        return released
     }
 
     // ========================================================================
@@ -663,6 +791,19 @@ class Room(
         force: Boolean = false
     ): Boolean {
         assertInEventLoop()
+        // 创建者在对局中离开：本局结束时所有玩家直接回大厅，房间解散（不回房）。
+        if (dissolveAfterBattle) {
+            val clients = uniqueClients.toList()
+            battle?.destroy()
+            battle = null
+            clients.forEach { client ->
+                client.stage = ClientStage.Lobby.value
+                client send ChangeStage(ClientStage.Lobby.value)
+            }
+            Logger.info("[Room] 房主对局中离开，结算后所有玩家回大厅并解散房间 room=$sessionId")
+            destroy()
+            return true
+        }
         val current = battle
         if (current != null) {
             if (!current.claimBackToRoom(force)) return false
@@ -820,13 +961,14 @@ class Room(
         }
     }
 
-    /** 销毁当前房间：终止活跃战斗会话并清空全部槽位引用。 */
+    /** 销毁房间：终止活跃战斗会话、清空槽位引用并从房间索引/大厅列表移除。 */
     fun destroy() {
         assertInEventLoop()
         LobbyRooms.remove(this)
         battle?.destroy()
         battle = null
         slots.forEach { it.clear() }
+        unregister(this)
     }
 
     companion object {
@@ -837,36 +979,116 @@ class Room(
         const val START_ERR_NEED_MORE_PLAYERS = 3
         const val START_ERR_NEED_OPPONENT_TEAM = 4
 
+        /** 最近进入/创建的房间（兼容既有测试与调试入口）；业务路由请用 [roomOf] / [byId]。 */
         var current: Room? = null
             private set
 
-        /** 进入新房间（先销毁可能残留的旧房间实例），并返回新实例。 */
-        fun enter(room: Room = Room()): Room {
-            val prev = current
-            if (prev !== room) {
-                prev?.destroy()
-                current = room
+        /** 当前存在的所有房间实例（多房间共存；大厅快照见 [LobbyRooms]）。 */
+        private val registry = java.util.concurrent.ConcurrentHashMap<Int, Room>()
+
+        fun allRooms(): List<Room> = registry.values.toList()
+
+        fun byId(roomId: Int): Room? = registry[roomId]
+
+        /** 按 TCP 连接定位其所在房间（同一账号的两条连接各算各的）。 */
+        fun roomOf(client: ClientSocket): Room? =
+            registry.values.firstOrNull { room -> room.slots.any { it.humanClient === client } }
+
+        internal fun register(room: Room) {
+            registry[room.sessionId] = room
+            current = room
+        }
+
+        internal fun unregister(room: Room) {
+            // 按实例身份移除，避免 sessionId 晚赋值时键不一致导致房间无法注销。
+            registry.values.removeIf { it === room }
+            if (current === room) current = registry.values.firstOrNull()
+        }
+
+        /**
+         * 创建新房间：只销毁「已无真人」或「创建者本人已离开」的旧房间，
+         * 其他玩家仍在其中的房间保留（A 的房不会因为 B 建房而消失）。
+         */
+        fun enter(room: Room, creator: ClientSocket? = null): Room {
+            val stale = registry.values.filter { old ->
+                old !== room && (
+                    old.slots.none { it.occupant is SlotOccupant.Human } ||
+                        (creator != null && old.isOwner(creator))
+                    )
             }
+            stale.forEach { it.post { it.destroy() } }
+            register(room)
             return room
         }
 
-        /** 离开并销毁当前房间（若存在）。 */
+        /** 离开并销毁全部房间（进程清理 / 单元测试重置）。 */
         fun leave() {
-            current?.destroy()
+            allRooms().forEach { it.post { it.destroy() } }
+            registry.clear()
             current = null
         }
 
         /**
-         * 仅当 [client] 属于当前房间槽位时销毁房间（用于连接断开，避免登录短连线或无关连接断开误伤活跃房间）。
-         * 当 [allowUnbound] 为 true 且房间未绑定任何客户端连接时也会清理（用于切回大厅的测试或兜底路径）。
+         * 连接断开时清理房间（避免登录短连线或无关连接断开误伤活跃房间）。
+         * 与 [leaveToLobby] 同规则：房主断开则房间解散，非房主断开只释放自己的槽位；
+         * 当 [allowUnbound] 为 true 且房间未绑定任何客户端连接时也直接清理（测试/兜底路径）。
          */
         fun leaveIfMember(client: ClientSocket, allowUnbound: Boolean = false): Boolean {
-            val room = current ?: return false
+            val room = roomOf(client)
+                ?: (if (allowUnbound) registry.values.firstOrNull { it.slots.none { s -> s.humanClient != null } } else null)
+                ?: return false
             val matchesClient = room.slots.any { it.humanClient === client }
-            val unboundRoom = allowUnbound && room.slots.none { it.humanClient != null }
-            if (!matchesClient && !unboundRoom) return false
-            room.destroy()
-            current = null
+            room.post {
+                if (!registry.containsKey(room.sessionId)) return@post
+                when {
+                    !matchesClient -> room.destroy()
+                    room.battle != null && room.isOwner(client) -> {
+                        // 对局中房主断线：与主动退回大厅同规则，等结算后再统一回大厅并解散。
+                        room.dissolveAfterBattle = true
+                        room.leaveMember(client)
+                    }
+                    room.shouldDissolveAfter(client) -> {
+                        Logger.info("[Room] 成员离开导致房间解散 room=${room.sessionId}")
+                        room.destroy()
+                    }
+                    else -> room.leaveMember(client)
+                }
+            }
+            return true
+        }
+
+        /** 房主离开且房内已无其他真人，或房间本来就没有真人时，应解散。 */
+        internal fun Room.shouldDissolveAfter(client: ClientSocket): Boolean {
+            val remaining = slots.any { it.humanClient != null && it.humanClient !== client }
+            return isOwner(client) && !remaining
+        }
+
+        /**
+         * 真人玩家从房间退回大厅（op 78 StageInitReq）：
+         * - 创建者离开且房内已无其他真人 → 解散（不留下无人房主的空房）；
+         * - 创建者在**对局进行中**离开 → 保留房间到本局结算，再让所有玩家回大厅并解散；
+         * - 其余情况（含创建者离开但仍有真人、普通成员离开）→ 只释放槽位，房间继续。
+         */
+        fun leaveToLobby(client: ClientSocket): Boolean {
+            val room = roomOf(client) ?: return false
+            room.post {
+                if (!registry.containsKey(room.sessionId)) return@post
+                val ownerLeaving = room.isOwner(client)
+                val othersRemain = room.slots.any { it.humanClient != null && it.humanClient !== client }
+                when {
+                    ownerLeaving && room.battle != null -> {
+                        // 对局进行中：不立即销毁战斗，等本局结算后统一回大厅并解散。
+                        room.dissolveAfterBattle = true
+                        room.leaveMember(client)
+                        Logger.info("[Room] 房主对局中离开，本局结束后解散 room=${room.sessionId}")
+                    }
+                    ownerLeaving && !othersRemain -> {
+                        Logger.info("[Room] 房主退回大厅，房间解散 room=${room.sessionId}")
+                        room.destroy()
+                    }
+                    else -> room.leaveMember(client)
+                }
+            }
             return true
         }
 

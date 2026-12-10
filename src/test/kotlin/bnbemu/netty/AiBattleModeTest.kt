@@ -9,7 +9,6 @@ import bnbemu.handler.room.ShopToRoomReq
 import bnbemu.handler.room.StartGameReq
 import bnbemu.packet.ClientStage
 import bnbemu.packet.lobby.EnterSessionResult
-import bnbemu.packet.lobby.JOIN_FREE_NO_ROOM
 import bnbemu.packet.lobby.JoinFreeSessionResult
 import bnbemu.packet.room.NpcAvailability
 import bnbemu.packet.room.NpcEvent
@@ -37,7 +36,6 @@ import io.netty.channel.embedded.EmbeddedChannel
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
-import org.junit.jupiter.api.Assertions.assertNotEquals
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.BeforeEach
@@ -105,7 +103,7 @@ class AiBattleModeTest {
     }
 
     @Test
-    fun `test JoinFreeSessionReq returns no room and JoinFreeSessionResult supports result 0`() {
+    fun `test JoinFreeSessionReq joins current room and JoinFreeSessionResult supports result 0`() {
         val (ch, client) = newClient(bomber = 2)
 
         val req = encodePacket {
@@ -115,17 +113,18 @@ class AiBattleModeTest {
             Encode2(0)
         }
         with(JoinFreeSessionReq) { req.handle(client) }
-        val rejected = drainOutbound(ch)
-        assertEquals(listOf(84), rejected.map { it.first })
-        assertEquals(JOIN_FREE_NO_ROOM, rejected[0].second.Decode1)
-        assertEquals(0, rejected[0].second.readableBytes())
-        assertNotEquals(ClientStage.Room.value, client.stage)
+        roomCh.runPendingTasks()
+        val packets = drainOutbound(ch)
+        val success = packets.first { it.first == 84 }.second
+        assertEquals(0, success.Decode1)
+        assertEquals(room.sessionId, success.Decode2)
+        assertEquals(room.ownerUserId, success.Decode4)
+        assertEquals(room.sessionType, success.Decode1)
+        assertEquals(0, success.Decode1)
+        assertEquals(0, success.readableBytes())
+        assertEquals(ClientStage.Room.value, client.stage)
 
         // Verify JoinFreeSessionResult(result=0) payload encoding
-        val okBuf = encodePacket {
-            // reuse encodePacket only for scratch; encode PKT directly below
-        }
-        okBuf.release()
         val buf = Unpooled.buffer()
         JoinFreeSessionResult(
             result = 0,

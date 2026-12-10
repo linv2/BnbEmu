@@ -19,7 +19,7 @@ val RemovePlayerReq = PKTHandler { c ->
     val targetUserId = Decode4
     val bySuperChief = Decode1
 
-    val room = Room.current ?: return@PKTHandler
+    val room = c.room ?: return@PKTHandler
     if (room.battle != null) return@PKTHandler
 
     val chiefSlot = room.slots.getOrNull(room.chiefSlotIndex())

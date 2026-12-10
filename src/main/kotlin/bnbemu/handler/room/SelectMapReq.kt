@@ -16,7 +16,7 @@ val SelectMapReq = PKTHandler { c ->
         val themeId = Decode2
         val mapId = Decode4
         Logger.info("SelectMapReq -> themeId: $themeId, mapId: $mapId")
-        val room = Room.current ?: return@PKTHandler
+        val room = c.room ?: return@PKTHandler
         room.themeId = themeId
         room.mapId = mapId
         room.activeMapId = mapId
@@ -30,7 +30,7 @@ val SelectMapReq = PKTHandler { c ->
     } else if (readableBytes() >= 2) {
         val map = Decode2
         Logger.info("SelectMapReq (legacy 2B) -> mapId: $map")
-        val room = Room.current ?: return@PKTHandler
+        val room = c.room ?: return@PKTHandler
         room.mapId = map
         room.activeMapId = map
         room.syncLobby()

@@ -49,7 +49,7 @@ val AirplaneDropReq = PKTHandler { c ->
     }
     if (readableBytes() > 0) skipBytes(readableBytes())
 
-    val battle = Room.current?.battle
+    val battle = c.room?.battle
     if (battle == null) return@PKTHandler
     if (debugMode) {
         Logger.debug(

@@ -56,7 +56,7 @@ val MapScriptBombReq = PKTHandler { c ->
         return@PKTHandler
     }
 
-    val room = Room.current ?: return@PKTHandler
+    val room = c.room ?: return@PKTHandler
     val battle = room.battle ?: return@PKTHandler
 
     // 双重门控: 客户端已按 bit1 门控, 服务端再兜一层, 防止伪造包在非炮台图上造泡。

@@ -31,10 +31,10 @@ import org.tinylog.kotlin.Logger
  *                               MyPageInfo, ItemDef, UserMarketItemList, UserMarketMyItemList]
  */
 val StageInitReq = PKTHandler { c ->
-    // 客户端只在 SetStage(11) 之后自动补发 op 78 (ChangeStage.kt 注释 / 0x0068D80F),
-    // 所以收到它就说明已经在大厅了 —— 清除房间舞台状态并销毁残留房间, 避免下次进商城误回房间。
+    // 客户端在 SetStage(11) 之后自动补发 op 78，说明已回到大厅：
+    // 只解绑本连接的房间槽位，房间本身保留在大厅列表里（否则回大厅后房间凭空消失）。
     c.stage = ClientStage.Lobby.value
-    Room.leaveIfMember(c, allowUnbound = true)
+    Room.leaveToLobby(c)
     // op 60 先按当前角色生成 (更新所有 cat=3 模型名与 skinId),
     val player = c.player ?: PlayerService.activeProfile
     val session = encodeName(player.charName)

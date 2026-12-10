@@ -19,6 +19,6 @@ val DestroyBoxReq = PKTHandler { c ->
     val slotId = Decode1
     val nextBoxState = Decode2
     if (nextBoxState == 0xFFFF || nextBoxState == -1) {
-        Room.current?.battle?.onBoxDestroyed(row = gridX, col = gridY)
+        c.room?.battle?.onBoxDestroyed(row = gridX, col = gridY)
     }
 }

@@ -58,7 +58,7 @@ private fun broadcastChat(c: ClientSocket, chatType: Int, text: String) {
     if (text.isBlank()) return
 
     val senderName = c.player?.charName?.takeIf { it.isNotBlank() } ?: "Player"
-    val room = Room.current
+    val room = c.room
     val inRoom = room != null && room.uniqueClients.any { it === c }
 
     val (pkt, targets) = if (chatType == 1) {

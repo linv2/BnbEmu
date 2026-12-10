@@ -48,9 +48,9 @@ val RoomDetailInfoReq = PKTHandler { c ->
     val selfName = self?.charName?.ifEmpty { PlayerService.activeProfile.charName }
         ?: PlayerService.activeProfile.charName
 
-    // 房內名單以 Room.current?.slots 為準: 只列真人, AI/空槽發 E1(0) 讓客戶端留白
+    // 房內名單以 c.room?.slots 為準: 只列真人, AI/空槽發 E1(0) 讓客戶端留白
     // (真端 CGameSession::m_rgPlayer 也只放真人; 練習房的 AI 屬 slotState, 不在名單裡)。
-    val slots: MutableList<RoomDetailSlot?> = Room.current?.slots?.map { slot ->
+    val slots: MutableList<RoomDetailSlot?> = c.room?.slots?.map { slot ->
         val player = slot.protocolProfile ?: return@map null
         RoomDetailSlot(
             name = if (slot.humanClient === c) selfName.ifEmpty { player.charName } else player.charName,

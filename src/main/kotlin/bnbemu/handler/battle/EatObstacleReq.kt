@@ -15,5 +15,5 @@ val EatObstacleReq = PKTHandler { c ->
     val slotId = Decode1
     val gridX = Decode1
     val gridY = Decode1
-    Room.current?.battle?.consumeObstacle(slotId = slotId, row = gridX, col = gridY)
+    c.room?.battle?.consumeObstacle(slotId = slotId, row = gridX, col = gridY)
 }

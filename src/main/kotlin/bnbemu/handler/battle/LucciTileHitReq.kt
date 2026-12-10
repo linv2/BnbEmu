@@ -70,7 +70,7 @@ val LucciTileHitReq = PKTHandler { c ->
     }
     if (readableBytes() > 0) skipBytes(readableBytes())
 
-    val room = Room.current ?: return@PKTHandler
+    val room = c.room ?: return@PKTHandler
     val battle = room.battle ?: return@PKTHandler
     val slotIdx = room.slots.indexOfFirst { it.humanClient === c }
     if (slotIdx < 0) return@PKTHandler

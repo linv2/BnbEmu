@@ -41,7 +41,7 @@ import org.tinylog.kotlin.Logger
 //     EN v18 客户端没有表情走 108 的发包点, 故 opcode_recv.yaml 的 PlayEmotionReq 已注释。
 //   * 引爆判定与广播全在 BattleSession.onBombHit: 未匹配到水泡 / 重复上报会被跳过,
 //     本 handler 只负责解析并转发参数, 不直接发包。
-val BombHitReq = PKTHandler { _ ->
+val BombHitReq = PKTHandler { c ->
     if (readableBytes() < 6) {
         skipBytes(readableBytes())
         return@PKTHandler
@@ -65,7 +65,7 @@ val BombHitReq = PKTHandler { _ ->
 
     // 命中水泡 → BattleSession 延时 delayMs 广播 S→C op138 state=0 引爆 (含发射者本人，以解锁 bomb+240 槽位);
     // 未匹配到 / 重复上报 → 内部跳过。优先按 objId 匹配，0xFFFF 等未命中场景按坐标兜底。
-    Room.current?.battle?.onBombHit(targetObjectId, gridX, gridY, delayMs)
+    c.room?.battle?.onBombHit(targetObjectId, gridX, gridY, delayMs)
 
     // 防御式消费: 未来客户端追加字段时不影响下一包解析。
     if (readableBytes() > 0) {

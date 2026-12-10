@@ -130,6 +130,10 @@ class ClientSocket : SimpleChannelInboundHandler<ByteBuf>() {
         ctx.close()
     }
 
+    /** 该连接当前所在的房间；多房间共存时按槽位绑定定位，不再依赖全局 current。 */
+    val room: Room?
+        get() = Room.roomOf(this)
+
     companion object {
         private val activeSockets = ConcurrentHashMap.newKeySet<ClientSocket>()
 

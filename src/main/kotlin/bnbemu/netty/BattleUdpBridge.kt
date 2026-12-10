@@ -298,26 +298,30 @@ object BattleUdpBridge : SimpleChannelInboundHandler<DatagramPacket>() {
         if (loggedFirstRecv.compareAndSet(false, true)) {
             Logger.info("[BattleUDP] 收到首帧真人局内 UDP: from=$sender localPort=$localPort frames=${frames.size} first=${frames.first()}")
         }
-        val room = Room.current ?: return
-        room.post {
-            val battle = room.battle ?: return@post
-            for (frame in frames) {
-                when (frame) {
-                    is BattleUdpCodec.DecodedPeerFrame.Probe -> {
-                        // 客户端发起 Peer 探测，立刻替所有服务端 Bot 回保活探测，建立对端连通态
-                        battle.onHumanUdpProbe(sender)
-                    }
-                    is BattleUdpCodec.DecodedPeerFrame.Move -> {
-                        battle.onHumanUdpMove(
-                            slotId = frame.slotId,
-                            posX = frame.posX,
-                            posY = frame.posY,
-                            action = frame.action,
-                        )
-                    }
-                    is BattleUdpCodec.DecodedPeerFrame.OtherData -> {
-                        if (debugMode) {
-                            Logger.debug("[BattleUDP] 忽略非移动局内包 slot=${frame.senderSlot} innerType=${frame.innerType}")
+        // 多房间共存：局内 UDP 帧投递给所有正在进行的对局（端点解析仍是全局，见 humanEndpoint）。
+        val rooms = Room.allRooms()
+        if (rooms.isEmpty()) return
+        rooms.forEach { room ->
+            room.post {
+                val battle = room.battle ?: return@post
+                for (frame in frames) {
+                    when (frame) {
+                        is BattleUdpCodec.DecodedPeerFrame.Probe -> {
+                            // 客户端发起 Peer 探测，立刻替所有服务端 Bot 回保活探测，建立对端连通态
+                            battle.onHumanUdpProbe(sender)
+                        }
+                        is BattleUdpCodec.DecodedPeerFrame.Move -> {
+                            battle.onHumanUdpMove(
+                                slotId = frame.slotId,
+                                posX = frame.posX,
+                                posY = frame.posY,
+                                action = frame.action,
+                            )
+                        }
+                        is BattleUdpCodec.DecodedPeerFrame.OtherData -> {
+                            if (debugMode) {
+                                Logger.debug("[BattleUDP] 忽略非移动局内包 slot=${frame.senderSlot} innerType=${frame.innerType}")
+                            }
                         }
                     }
                 }

@@ -51,7 +51,7 @@ val BomberActionReq = PKTHandler { c ->
     // （客户端不为移动单独发包，只有动作类 op112 才带像素坐标；另一处是放泡 op106）。
     // 全 0 的像素坐标不可信（部分变体会带空坐标），跳过，免得把角色当成站在左上角。
     if (posX in 0..BOARD_MAX_PX_X && posY in 0..BOARD_MAX_PX_Y && (posX or posY) != 0) {
-        Room.current?.battle?.updateSlotGrid(slotId, posY / CELL_PX, posX / CELL_PX)
+        c.room?.battle?.updateSlotGrid(slotId, posY / CELL_PX, posX / CELL_PX)
     }
 
     when (action) {
@@ -64,22 +64,22 @@ val BomberActionReq = PKTHandler { c ->
             val spec = BattleAttrCatalog.itemSpec(itemType)
             if (spec != null && (pocketUsed > 0 || bagUsed > 0)) {
                 when (spec.action) {
-                    23, 46 -> Room.current?.battle?.onHumanSelfNeedle(slotId)
-                    29 -> Room.current?.battle?.onHumanShieldActivated(slotId, itemType)
+                    23, 46 -> c.room?.battle?.onHumanSelfNeedle(slotId)
+                    29 -> c.room?.battle?.onHumanShieldActivated(slotId, itemType)
                 }
             }
             if (debugMode) Logger.debug("[op112] slot=$slotId action=0x00 itemType=$itemType pocketUsed=$pocketUsed bagUsed=$bagUsed")
         }
 
         // 骑乘受击下马 (CA.exe 0x0054BE12 -> sub_460A4A): E1(slot|0x10) E2(x) E2(y) ...
-        0x10 -> Room.current?.battle?.onHumanDismount(slotId, posX, posY)
+        0x10 -> c.room?.battle?.onHumanDismount(slotId, posX, posY)
 
         // 弹簧鞋跳跃落点上报 (CA.exe 0x004660E6): E1(slot|0x80) E2(x) E2(y) E1(dstRow) E1(dstCol) E1((count<<4)|dir)
         0x80 -> if (readableBytes() >= 3) {
             val dstRow = Decode1
             val dstCol = Decode1
             val packed = Decode1
-            Room.current?.battle?.updateSlotGrid(slotId, dstRow, dstCol)
+            c.room?.battle?.updateSlotGrid(slotId, dstRow, dstCol)
             if (debugMode) {
                 Logger.debug(
                     "[op112] slot=$slotId action=0x80 spring dst=($dstRow,$dstCol) " +
@@ -89,11 +89,11 @@ val BomberActionReq = PKTHandler { c ->
         }
 
         // 护盾受击缩减/闪烁上报 (CA.exe 0x0054C8B3): E1(slot|0xA0) E2(x) E2(y)
-        0xA0 -> Room.current?.battle?.onHumanShieldBroken(slotId)
+        0xA0 -> c.room?.battle?.onHumanShieldBroken(slotId)
 
         // "只剩一支队伍" 上报 → 结算。slotId 是存活方, 决定玩家胜还是 AI 胜。
         // 客户端每帧重发, BattleSession 内部用 gameOverSent 去重。
-        0x60 -> Room.current?.battle?.onLastTeamStanding(slotId)
+        0x60 -> c.room?.battle?.onLastTeamStanding(slotId)
 
         0x40 -> if (readableBytes() >= 2) {
             // E1(param) + E1(count) + count × [E1 gridY, E1 gridX, E2 bombId]
@@ -126,7 +126,7 @@ val BomberActionReq = PKTHandler { c ->
         0xB0 -> if (readableBytes() >= 3) {
             val targetSlot = Decode1
             val itemSeq = Decode2
-            val battle = Room.current?.battle
+            val battle = c.room?.battle
             if (battle != null) {
                 battle.rescueBotSlot(targetSlot, saverSlot = slotId, x = posX, y = posY)
             }

@@ -11,8 +11,10 @@ import bnbemu.handler.shop.EnterShopReq
 import bnbemu.handler.user.ChangeEquipReq
 import bnbemu.handler.user.UserInfoReq
 import bnbemu.packet.ClientStage
+import bnbemu.server.LobbyRooms
 import bnbemu.server.Room
 import bnbemu.service.PlayerService
+import bnbemu.service.player
 import io.netty.buffer.Unpooled
 import io.netty.channel.embedded.EmbeddedChannel
 import org.junit.jupiter.api.AfterEach
@@ -29,8 +31,8 @@ import org.junit.jupiter.api.Test
 /**
  * Room 实例生命周期回归测试：
  *   - 进房（CreateSessionReq / Room.enter）自动创建新实例并销毁旧实例
- *   - 退回大厅（StageInitReq op 78）自动销毁当前房间
- *   - 客户端断线（ClientSocket.channelInactive）销毁所属房间，无关短连接断开不误伤
+ *   - 退回大厅（StageInitReq op 78）：房主离开且不在对局中则解散；对局中离开等结算后解散
+ *   - 客户端断线（ClientSocket.channelInactive）：对局中房主断线同样等结算后解散，无关短连接断开不误伤
  *   - 房间内进出商城（EnterShopReq -> StageStateSyncReq -> ShopToRoomReq）保留房间实例与状态
  *   - 大厅期 Room.current == null 时相关处理器安全兜底
  */
@@ -96,7 +98,7 @@ class RoomLifecycleTest {
     }
 
     @Test
-    fun `StageInitReq destroys active Room when returning to lobby`() {
+    fun `StageInitReq defers room dissolution when owner leaves during battle`() {
         val (ch, cs) = newClient(9702)
         val (otherCh, otherCs) = newClient(9703, "other")
         try {
@@ -109,14 +111,49 @@ class RoomLifecycleTest {
             assertSame(room, Room.current, "其他连接发 op 78 不得销毁当前房间")
             assertFalse(battle.isDestroyed)
 
-            // 房间成员返回大厅补发 op 78：销毁房间与战斗
+            // 房主在对局中退回大厅：房间先保留，等本局结算
             with(StageInitReq) { Unpooled.buffer().handle(cs) }
-            assertNull(Room.current, "返回大厅后 Room.current 必须置空")
-            assertTrue(battle.isDestroyed, "返回大厅后 BattleSession 必须被销毁")
+            assertSame(room, Room.current, "对局中房主离开应先保留房间到结算")
+            assertTrue(room.dissolveAfterBattle)
+            assertFalse(battle.isDestroyed, "对局中房主离开不得立即打断对局")
             assertNull(room.slots[0].humanClient)
             assertEquals(ClientStage.Lobby.value, cs.stage)
+
+            // 结算回房阶段：房间解散并从大厅列表移除
+            assertTrue(room.backToRoom(force = true))
+            assertNull(Room.current, "结算后房间必须解散")
+            assertTrue(battle.isDestroyed, "结算后 BattleSession 必须被销毁")
+            assertNull(
+                LobbyRooms.entries().firstOrNull { it.roomId == room.sessionId },
+                "结算后房间不得留在列表里成为无人房主的空房"
+            )
         } finally {
             otherCh.finishAndReleaseAll()
+            ch.finishAndReleaseAll()
+        }
+    }
+
+    @Test
+    fun `StageInitReq keeps Room when a non-owner member returns to lobby`() {
+        val (ch, cs) = newClient(9712, "owner")
+        val (guestCh, guestCs) = newClient(9713, "guest")
+        try {
+            with(CreateSessionReq) { Unpooled.wrappedBuffer(createSessionPayload("MemberLeaveRoom")).handle(cs) }
+            val room = Room.current!!
+            val guestProfile = requireNotNull(guestCs.player)
+            room.post { room.joinHuman(guestProfile, guestCs, 1, listOf(0)) }
+            assertSame(guestCs, room.slots[1].humanClient)
+
+            with(StageInitReq) { Unpooled.buffer().handle(guestCs) }
+            assertSame(room, Room.current, "非房主退回大厅后房间必须保留")
+            assertSame(cs, room.slots[0].humanClient, "房主必须仍在房内")
+            assertNull(room.slots[1].humanClient)
+            assertNotNull(
+                LobbyRooms.entries().firstOrNull { it.roomId == room.sessionId },
+                "非房主退回大厅后房间仍应在大厅列表里"
+            )
+        } finally {
+            guestCh.finishAndReleaseAll()
             ch.finishAndReleaseAll()
         }
     }
@@ -135,10 +172,14 @@ class RoomLifecycleTest {
             assertSame(room, Room.current, "非房间成员连接断开不得销毁 Room")
             assertFalse(battle.isDestroyed)
 
-            // 房间成员连线断开：自动销毁房间与战斗
+            // 房间成员连线断开：对局中先保留到结算，随后解散房间与战斗
             ch.finishAndReleaseAll()
-            assertNull(Room.current, "成员断开连接后 Room.current 必须置空")
-            assertTrue(battle.isDestroyed, "成员断开连接后 BattleSession 必须被销毁")
+            assertSame(room, Room.current, "对局中断线应先保留房间到结算")
+            assertTrue(room.dissolveAfterBattle)
+            assertFalse(battle.isDestroyed)
+            assertTrue(room.backToRoom(force = true))
+            assertNull(Room.current, "结算后 Room.current 必须置空")
+            assertTrue(battle.isDestroyed, "结算后 BattleSession 必须被销毁")
             assertNull(room.slots[0].humanClient)
         } finally {
             if (loginCh.isOpen) loginCh.finishAndReleaseAll()

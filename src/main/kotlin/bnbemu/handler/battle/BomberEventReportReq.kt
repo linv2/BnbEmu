@@ -37,12 +37,12 @@ val BomberEventReportReq = PKTHandler { c ->
         5 -> {
             // 角色死亡上报: first 为 slotId
             val slotId = first
-            Room.current?.battle?.onBomberDie(slotId)
+            c.room?.battle?.onBomberDie(slotId)
         }
         4 -> {
             val slotId = Decode2
             val count = Decode2
-            val battle = Room.current?.battle
+            val battle = c.room?.battle
             val nowMs = System.currentTimeMillis()
             repeat(count.coerceIn(0, 64)) {
                 if (readableBytes() < 7) return@repeat
@@ -65,12 +65,12 @@ val BomberEventReportReq = PKTHandler { c ->
         2 -> {
             // 真人受困状态同步，供服务端 Bot 感知（救队友 / 补刀敌人）
             // 不会为AI发
-            Room.current?.battle?.onHumanTrappedReport(first)
+            c.room?.battle?.onHumanTrappedReport(first)
         }
         3 -> {
             // 真人脱困/被救状态同步
             // 不会为AI发
-            Room.current?.battle?.onHumanRescuedReport(first)
+            c.room?.battle?.onHumanRescuedReport(first)
         }
         0 -> {
             val prevItemId = Decode2

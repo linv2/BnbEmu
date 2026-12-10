@@ -71,7 +71,7 @@ object ChatDebugCommands {
     private val SPLIT_REGEX = Regex("[,\\s]+")
 
     private class CommandContext(val client: ClientSocket, val args: Args) {
-        val battle get() = Room.current?.battle
+        val battle get() = client.room?.battle
 
         /** 回执给敲命令的那条连线（S→C op 21 系统行，大厅/房间/对局都能看到） */
         fun reply(text: String) {
@@ -176,7 +176,7 @@ object ChatDebugCommands {
             require(msg.length <= MAX_NOTICE_LEN) { "text too long (${msg.length} > $MAX_NOTICE_LEN)" }
 
             val pkt = StageNotice(msg)
-            val targets = Room.current?.uniqueClients?.toList().orEmpty().ifEmpty { listOf(client) }
+            val targets = client.room?.uniqueClients?.toList().orEmpty().ifEmpty { listOf(client) }
             targets.forEach { it send pkt }
             reply("!notice: broadcast to ${targets.size} connection(s)")
         }
@@ -280,8 +280,8 @@ object ChatDebugCommands {
         // 1) 服务端档案：只写 bomber（角色卡已不再作为背包物品下发，见 EquipSlot 注释）
         PlayerService.selectBomber(player.userId, bomber)
 
-        // 2) 服务端房间槽位：只有真占着槽位才改，大厅期 Room.current 为 null
-        val room = Room.current
+        // 2) 服务端房间槽位：只有真占着槽位才改，大厅期 c.room 为 null
+        val room = c.room
         val slotIdx = room?.slots?.indexOfFirst {
             it.humanClient === c || it.humanUserId == player.userId
         } ?: -1
@@ -349,7 +349,7 @@ object ChatDebugCommands {
      */
     private fun CommandContext.spawnRideItem() {
         val b = battleOrFail()
-        val room = Room.current ?: throw IllegalStateException("not in a room")
+        val room = client.room ?: throw IllegalStateException("not in a room")
         val slotIdx = room.slots.indexOfFirst { it.humanClient === client }
         require(slotIdx >= 0) { "you are not seated in a room slot" }
         requireSeat(b, slotIdx)
@@ -401,7 +401,7 @@ object ChatDebugCommands {
                 reply("!bot brains: ${BotBrainRegistry.registeredIds().sorted().joinToString(", ")}")
             }
             "add" -> {
-                val room = Room.current ?: throw IllegalStateException("not in a room")
+                val room = client.room ?: throw IllegalStateException("not in a room")
                 require(room.isNormalPvp) { "room is ${room.mode}, !bot add requires PvP room" }
                 require(room.battle == null) { "cannot add bot during battle" }
                 val count = args.int(1, 1).coerceIn(1, 7)
@@ -417,7 +417,7 @@ object ChatDebugCommands {
                 reply("!bot add: seated ${added.size} bot(s) at slots=$added brain=$brainId")
             }
             "team" -> {
-                val room = Room.current ?: throw IllegalStateException("not in a room")
+                val room = client.room ?: throw IllegalStateException("not in a room")
                 val slot = args.int(1)
                 val color = args.int(2)
                 require(room.slots.getOrNull(slot)?.botOccupant != null) { "slot $slot is not a server bot" }
@@ -425,7 +425,7 @@ object ChatDebugCommands {
                 reply("!bot team: slot $slot color=$color")
             }
             "ready" -> {
-                val room = Room.current ?: throw IllegalStateException("not in a room")
+                val room = client.room ?: throw IllegalStateException("not in a room")
                 val slot = args.int(1)
                 val ready = args.int(2, 1) != 0
                 require(room.slots.getOrNull(slot)?.botOccupant != null) { "slot $slot is not a server bot" }

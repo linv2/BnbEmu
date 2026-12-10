@@ -46,7 +46,7 @@ val SelectBomberReq = PKTHandler { c ->
     if (player != null && slotIdx == 0 && player.bomber != effectiveBomber) {
         PlayerService.selectBomber(player.userId, effectiveBomber)
     }
-    val room = Room.current
+    val room = c.room
     room?.slots?.getOrNull(slotIdx)?.bomber = effectiveBomber
 
     val pkt = SlotBomber(slotIdx, effectiveBomber)

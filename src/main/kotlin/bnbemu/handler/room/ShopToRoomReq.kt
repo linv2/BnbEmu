@@ -64,11 +64,11 @@ val ShopToRoomReq = PKTHandler { c ->
 
     c.stage = if (isRoomStage(c.shopReturnStage)) c.shopReturnStage else ClientStage.Room.value
     Logger.info("[ShopToRoomReq] op80 客户端已切回房间舞台 stage=${c.stage} | sessionShort=$sessionShort sessionId=$sessionId")
-    val room = Room.current
+    val room = c.room
     if (room != null) {
         sendRoomEntryChain(c, room, init = false)
     } else {
-        Logger.warn("[ShopToRoomReq] op80 切回房间舞台时 Room.current 为空，跳过补推房间链")
+        Logger.warn("[ShopToRoomReq] op80 切回房间舞台时 c.room 为空，跳过补推房间链")
     }
 
     // 按服务端权威角色回灌客户端 CUserDynamicInfo：第 12 项 = 角色（决定下一次 C→S op 73

@@ -460,7 +460,9 @@ class ShopTest {
 
         val cs = ClientSocket()
         val ch = EmbeddedChannel(cs)
-        Room.enter(Room(executor = ch.eventLoop()))
+        val room = Room.enter(Room(executor = ch.eventLoop()))
+        // 真实流程中客户端已坐在该房间槽内；补上绑定以便按连接定位房间
+        room.slots[0].assignHuman(cs.playerId ?: 0, cs)
         try {
             cs.stage = ClientStage.Shop.value
             cs.shopReturnStage = ClientStage.Room.value

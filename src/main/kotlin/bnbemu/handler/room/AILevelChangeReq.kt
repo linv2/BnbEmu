@@ -35,7 +35,7 @@ val AILevelChangeReq = PKTHandler { c ->
     val aiLevel = Decode1       // AI 难度档 0..4
     val level = aiLevel.coerceIn(0, 4)
 
-    val room = Room.current ?: return@PKTHandler
+    val room = c.room ?: return@PKTHandler
     val slot = room.slots.getOrNull(slotIdx)
     if (room.isAIBattle) {  // 激战模式可以设置电脑的角色类型
         if (slotIdx !in 4..7 || slot == null) {

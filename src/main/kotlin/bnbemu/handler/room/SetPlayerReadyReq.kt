@@ -27,7 +27,7 @@ val SetPlayerReadyReq = PKTHandler { c ->
     if (readableBytes() >= 4) Decode4
     if (readableBytes() > 0) skipBytes(readableBytes())
 
-    val room = Room.current ?: return@PKTHandler
+    val room = c.room ?: return@PKTHandler
     val player = c.player
     val slotIdx = if (player != null) {
         room.slots.indexOfFirst { it.humanClient === c || it.humanUserId == player.userId }

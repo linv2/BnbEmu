@@ -23,7 +23,7 @@ val NpcEventReq = PKTHandler { c ->
     val event = Decode2
     val parameter = Decode2
 
-    val room = Room.current ?: return@PKTHandler
+    val room = c.room ?: return@PKTHandler
 
     if (!room.isAIBattle) {
         Logger.info("[NpcEventReq] 非激战模式忽略 slot=$slotIdx event=$event param=$parameter")

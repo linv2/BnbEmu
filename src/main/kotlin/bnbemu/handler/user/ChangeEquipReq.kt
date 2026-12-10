@@ -195,7 +195,7 @@ val ChangeEquipReq = PKTHandler { c ->
         // 客户端在房间内 (CSlotStage / CPrepareStage) 关闭背包或换装时, 本地 CSlotView 不会自动重绘,
         // 必须由服务端下发 S→C op 100 SetPlayer (CSetPlayerOnPreparePacket) 触发 sub_4F7022 -> sub_4F6E89,
         // 重新按 CSlotAccessoryPacket 三段清单 (背景/边框/特效/纸娃娃) 刷新槽位 UI 并清理脱下的装扮。
-        val room = Room.current
+        val room = c.room
         val roomSlotIdx = room?.slots?.indexOfFirst {
             it.humanClient === c || it.humanUserId == player.userId
         } ?: -1

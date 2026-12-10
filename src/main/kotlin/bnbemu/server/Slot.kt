@@ -44,7 +44,7 @@ sealed interface SlotOccupant {
 }
 
 class Slot(
-    var occupant: SlotOccupant = SlotOccupant.Empty,
+    @Volatile var occupant: SlotOccupant = SlotOccupant.Empty,
     val meta: ByteArray = ByteArray(3), // [0]:状态, [1]:角色, [2]:颜色
 ) {
     /** 练习/激战模式关闭客户端 AI 槽位后再重开时沿用的难度档记忆值（不影响 [occupant] 状态真相）。 */

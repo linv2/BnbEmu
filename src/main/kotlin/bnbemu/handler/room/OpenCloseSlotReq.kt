@@ -36,7 +36,7 @@ val OpenCloseSlotReq = PKTHandler { c ->
     val action = raw and 0x0F
     val isClosing = (action and 1) != 0
 
-    val room = Room.current ?: return@PKTHandler
+    val room = c.room ?: return@PKTHandler
     if (slotIdx !in room.slots.indices) return@PKTHandler
 
     when (room.mode) {

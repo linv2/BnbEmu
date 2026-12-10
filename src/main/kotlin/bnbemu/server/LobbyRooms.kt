@@ -17,8 +17,8 @@ import org.tinylog.kotlin.Logger
  * 不可变的 [RoomEntry] 快照。房间在自己的 EventLoop 里通过 [publish]/[update]/[remove]
  * 推入快照，本对象负责向当前处于大厅舞台的连线广播 S→C op 86。
  *
- * 当前版本仍是单房间世界（[Room.current] 只有一个），但房间号按连接独立分配，并且增删
- * 事件已经按真实协议的 op 86 增量格式下发，因此后续扩展多房间时不需要重写大厅通知链。
+ * 房间号按连接独立分配，并且增删事件已经按真实协议的 op 86 增量格式下发；多房间共存时
+ * 只需各自在自己的 EventLoop 里 publish/update/remove，不需要重写大厅通知链。
  */
 object LobbyRooms {
     private val rooms = LinkedHashMap<Int, RoomEntry>()

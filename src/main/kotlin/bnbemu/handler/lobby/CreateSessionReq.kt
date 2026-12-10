@@ -25,7 +25,7 @@ val CreateSessionReq = PKTHandler { c ->
 
     val roomLoop = runCatching { c.ch.eventLoop() }.getOrElse { NettyServer.workerGroup.next() }
     val ownerUserId = c.player?.userId ?: 0
-    val room = Room.enter(Room(executor = roomLoop)).apply {
+    val room = Room(executor = roomLoop).apply {
         sessionId = LobbyRooms.allocateSessionId()
         this.ownerUserId = ownerUserId
         sessionMode = mode
@@ -37,6 +37,8 @@ val CreateSessionReq = PKTHandler { c ->
         themeId = 0
         mapId = 253
     }
+    // 必须先分配 sessionId 再注册，否则房间索引键与 room.sessionId 不一致。
+    Room.enter(room, c)
 
     Logger.info(
         "[CreateSession] mode=$mode (${room.mode}) type=$sessionType rule=$ruleId " +

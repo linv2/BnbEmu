@@ -30,7 +30,7 @@ val EatItemReq = PKTHandler { c ->
     val arg2 = Decode4
     val arg3 = Decode4
     val extra = DecodeStr
-    Room.current?.battle?.eatGroundItem(
+    c.room?.battle?.eatGroundItem(
         slotId = slotId,
         row = gridX,
         col = gridY,

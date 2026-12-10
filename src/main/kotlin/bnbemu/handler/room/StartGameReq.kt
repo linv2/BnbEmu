@@ -77,7 +77,7 @@ val StartGameReq = PKTHandler { c ->
     val eventParam = if (readableBytes() >= 4) Decode4 else 0
     if (readableBytes() > 0) skipBytes(readableBytes())
 
-    val room = Room.current ?: return@PKTHandler
+    val room = c.room ?: return@PKTHandler
 
     // 普通 PvP 房开局前置校验，实际上用不到，客户端也有校验
     val pvpRejectCode = room.validateNormalPvpStart()

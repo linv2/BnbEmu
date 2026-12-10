@@ -49,7 +49,7 @@ val DrillReq = PKTHandler { c ->
         Logger.debug("[op124] drill: grid=($gridX,$gridY) slot=$slotId dir=$direction")
     }
 
-    Room.current?.battle?.onDrill(gridX, gridY, slotId, direction)
+    c.room?.battle?.onDrill(gridX, gridY, slotId, direction)
 
     // 防御式消费: 若将来客户端追加字段, 不让残留字节影响下一包解析
     if (readableBytes() > 0) {
