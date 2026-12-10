@@ -738,9 +738,10 @@ class Room(
                     battle = session,
                     mapId = loadedMapId,
                     spawnPixels = spawnPixels,
-                    sendProbe = { botSlot -> BattleUdpBridge.sendProbe(botSlot) },
+                    sendProbe = { botSlot -> BattleUdpBridge.sendProbeToRoom(this, botSlot) },
                     sendMove = { botSlot, userId, posX, posY, action, seq ->
-                        BattleUdpBridge.sendBotMove(
+                        BattleUdpBridge.sendBotMoveToRoom(
+                            this,
                             slotId = botSlot,
                             userId = userId,
                             posX = posX,
