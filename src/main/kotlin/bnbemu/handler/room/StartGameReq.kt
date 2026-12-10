@@ -79,6 +79,13 @@ val StartGameReq = PKTHandler { c ->
 
     val room = c.room ?: return@PKTHandler
 
+    // 只有房主能开局：此前任何房内成员发 op 92 都能开局（客户端 UI 虽然限制，
+    // 但协议层没校验，误触/恶意客户端会提前开局）。非房主直接忽略，不回 op 111。
+    if (!room.isOwner(c)) {
+        Logger.info("[StartGame] 非房主开局请求忽略 room=${room.sessionId} userId=${c.player?.userId}")
+        return@PKTHandler
+    }
+
     // 普通 PvP 房开局前置校验，实际上用不到，客户端也有校验
     val pvpRejectCode = room.validateNormalPvpStart()
     if (pvpRejectCode != null) {
@@ -155,24 +162,42 @@ val StartGameReq = PKTHandler { c ->
     val timerASec = monsterStage?.let { (it.playTimeMs / 1000L).toInt() } ?: 180
 
     val hasServerBots = botCount > 0
+    val humanCount = activeSlots.count { room.slots[it].occupant is SlotOccupant.Human }
     // 注意：CA.exe sub_553AA0 (L288551) 会对 localEndpoint.ip 额外做 htonl，而对 peers[] 不做；
     // 单机版直连本地端口无需中继，localEndpoint 保持 NONE，避免客户端把 127.0.0.1 反转成 1.0.0.127。
     // 每个 Bot 槽位使用独立本地端口 (3840 + slotIdx)，避免多 Bot 在 sub_6E403E 同址合并丢包。
+    // peerTimeoutSec：有 Bot 或超过 1 个真人时取 10，否则取 1（此前只有 Bot 才取 10，
+    // 多真人对局里客户端 1 秒就判对端超时）。
     val localUdpEndpoint = UdpEndpoint.NONE
-    val peerTimeoutSec = if (hasServerBots) 10 else 1
+    val peerTimeoutSec = if (hasServerBots || humanCount > 1) 10 else 1
     val hostOctets = BattleUdpBridge.configuredHostOctets()
     val peers = activeSlots.map { slotIdx ->
-        val endpoints = if (room.slots[slotIdx].occupant is SlotOccupant.ServerBot) {
-            val botEndpoint = UdpEndpoint.of(
-                hostOctets[0],
-                hostOctets[1],
-                hostOctets[2],
-                hostOctets[3],
-                BattleUdpBridge.portForSlot(slotIdx),
-            )
-            listOf(botEndpoint, botEndpoint, botEndpoint)
-        } else {
-            emptyList()
+        val endpoints = when (room.slots[slotIdx].occupant) {
+            is SlotOccupant.ServerBot -> {
+                val botEndpoint = UdpEndpoint.of(
+                    hostOctets[0],
+                    hostOctets[1],
+                    hostOctets[2],
+                    hostOctets[3],
+                    BattleUdpBridge.portForSlot(slotIdx),
+                )
+                listOf(botEndpoint, botEndpoint, botEndpoint)
+            }
+            is SlotOccupant.Human -> {
+                // 真人槽位也给服务器中继端点 (host, 3840+slot)：客户端之间没有直连，
+                // 发给该真人的 UDP 帧要发到这个端口，BattleUdpBridge 再原样转发给
+                // 该真人（见中继逻辑）。此前真人槽位是 emptyList()，客户端根本
+                // 不知道往哪发，真人之间永远看不到对方移动。
+                val relayEndpoint = UdpEndpoint.of(
+                    hostOctets[0],
+                    hostOctets[1],
+                    hostOctets[2],
+                    hostOctets[3],
+                    BattleUdpBridge.portForSlot(slotIdx),
+                )
+                listOf(relayEndpoint, relayEndpoint, relayEndpoint)
+            }
+            else -> emptyList()
         }
         GameStartPeer(slotId = slotIdx, endpoints = endpoints)
     }

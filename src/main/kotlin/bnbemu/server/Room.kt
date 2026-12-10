@@ -386,6 +386,12 @@ class Room(
             packets += RemovePlayer(slotId = idx, userId = userId, banned = false)
         }
 
+        // 对局中真人离开（断线/退回大厅）：该槽按死亡处理，避免幽灵槽让对局无法结算。
+        val liveBattle = battle
+        if (liveBattle != null) {
+            released.forEach { idx -> liveBattle.onHumanDisconnect(idx) }
+        }
+
         // 创建者离开但房内还有真人：把 FLAG_CHIEF 转给第一个留下的玩家，房间继续可用。
         if (ownerLeaving) {
             val newChief = slots.indices.firstOrNull { slots[it].occupant is SlotOccupant.Human }
@@ -738,9 +744,10 @@ class Room(
                     battle = session,
                     mapId = loadedMapId,
                     spawnPixels = spawnPixels,
-                    sendProbe = { botSlot -> BattleUdpBridge.sendProbe(botSlot) },
+                    sendProbe = { botSlot -> BattleUdpBridge.sendProbeToRoom(this, botSlot) },
                     sendMove = { botSlot, userId, posX, posY, action, seq ->
-                        BattleUdpBridge.sendBotMove(
+                        BattleUdpBridge.sendBotMoveToRoom(
+                            this,
                             slotId = botSlot,
                             userId = userId,
                             posX = posX,

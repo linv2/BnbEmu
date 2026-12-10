@@ -51,42 +51,53 @@ val JoinFreeSessionReq = PKTHandler { c ->
 
     // 快速加入只挑当前真实存在的房间；没有房间时明确失败，绝不自动建房。
     // 多房间共存：按房号排序保证选择确定；房间是否仍在由 post 内的 byId 校验。
-    val candidate = Room.allRooms()
+    // 进行中（battle != null）的房间不参加匹配——此前按房号取第一个无密码
+    // 房间，哪怕它正在对局，joinHuman 返回 null 后直接拒绝，不尝试下一个。
+    val candidates = Room.allRooms()
         .sortedBy { it.sessionId }
-        .firstOrNull { room -> room.password.isEmpty() }
-    if (candidate == null) {
-        reject("当前没有可加入的房间")
+        .filter { room -> room.password.isEmpty() && room.battle == null }
+    if (candidates.isEmpty()) {
+        reject("当前没有可加入的房间（或都在对局中）")
         return@PKTHandler
     }
 
     val player = c.player ?: PlayerService.activeProfile
-    candidate.post {
-        if (Room.byId(candidate.sessionId) !== candidate) {
-            reject("房间已关闭")
-            return@post
-        }
-        val entryResult = JoinFreeSessionResult(
-            result = 0,
-            session = candidate.sessionId,
-            seq = candidate.ownerUserId,
-            sessionType = candidate.sessionType,
-            state = 0,
-        )
-        val joinedSlots = joinRoomAndSendEntryChain(
-            c = c,
-            room = candidate,
-            player = player,
-            playerCount = playerCount,
-            requestedBombers = localBombers,
-            entryResult = entryResult,
-        )
-        if (joinedSlots == null) {
+    fun tryJoin(index: Int) {
+        if (index >= candidates.size) {
             reject("房间已开局或没有空槽")
-            return@post
+            return
         }
-        Logger.info(
-            "[JoinFreeSessionReq] 匹配房间 room=${candidate.sessionId} " +
-                "${player.charName} (${player.userId}) -> slots=$joinedSlots"
-        )
+        val candidate = candidates[index]
+        candidate.post {
+            if (Room.byId(candidate.sessionId) !== candidate) {
+                tryJoin(index + 1)
+                return@post
+            }
+            val entryResult = JoinFreeSessionResult(
+                result = 0,
+                session = candidate.sessionId,
+                seq = candidate.ownerUserId,
+                sessionType = candidate.sessionType,
+                state = 0,
+            )
+            val joinedSlots = joinRoomAndSendEntryChain(
+                c = c,
+                room = candidate,
+                player = player,
+                playerCount = playerCount,
+                requestedBombers = localBombers,
+                entryResult = entryResult,
+            )
+            if (joinedSlots == null) {
+                // 该房间在 post 间隙开局或满员：试下一个候选房间，不直接拒绝。
+                tryJoin(index + 1)
+                return@post
+            }
+            Logger.info(
+                "[JoinFreeSessionReq] 匹配房间 room=${candidate.sessionId} " +
+                    "${player.charName} (${player.userId}) -> slots=$joinedSlots"
+            )
+        }
     }
+    tryJoin(0)
 }

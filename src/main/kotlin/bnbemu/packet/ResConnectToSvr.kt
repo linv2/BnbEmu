@@ -1,6 +1,7 @@
 package bnbemu.packet
 
 import bnbemu.netty.PKT
+import bnbemu.utils.ServerConfig
 
 // 選擇頻道的回應
 // EN 真實格式 (enter-channel.pcap stream0 登入連線收尾, 半截流暴力對齊 seq 解出):
@@ -12,7 +13,7 @@ import bnbemu.netty.PKT
 // server = CLoginPool::OnCenterResConnectToSvr
 
 
-fun ResConnectToSvr(success: Boolean, channelId: Int, idx: Int, serverIp: String = "127.0.0.1") = PKT {
+fun ResConnectToSvr(success: Boolean, channelId: Int, idx: Int, serverIp: String = ServerConfig.current.network.serverIp) = PKT {
     Encode1(if (success)  1 else 0)
     if (!success) {  // 让客户端弹框进入频道失败
         return@PKT

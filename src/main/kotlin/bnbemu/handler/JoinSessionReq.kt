@@ -1,5 +1,6 @@
 package bnbemu.handler
 
+import bnbemu.data.ItemDefCatalog
 import bnbemu.utils.debugMode
 import bnbemu.domain.DEFAULT_LUCCI
 import bnbemu.domain.StarterKit
@@ -13,7 +14,8 @@ import bnbemu.packet.ItemDef
 import bnbemu.packet.ChatSystemNotice
 import bnbemu.packet.SYSTEM_CHAT_SENDER
 import bnbemu.packet.lobby.JoinSessionResult
-import bnbemu.packet.lobby.lobbyRosterFor
+import bnbemu.packet.lobby.liveLobbyRoster
+import bnbemu.packet.lobby.liveSessionEntries
 import bnbemu.packet.user.MyPageSlots
 import bnbemu.packet.lobby.SessionList
 import bnbemu.server.LobbyRooms
@@ -26,6 +28,7 @@ import bnbemu.packet.user.UserDynamicInfoValue
 import bnbemu.packet.user.UserInventory
 import bnbemu.packet.user.inventoryEntries
 import bnbemu.packet.user.UserInventoryInfo
+import bnbemu.packet.user.UserItemUpdate
 import bnbemu.service.PlayerService
 import bnbemu.service.player
 import org.tinylog.kotlin.Logger
@@ -104,6 +107,11 @@ val JoinSessionReq = PKTHandler { c ->
         //    把 413 挪到 198 之后，运行时直读 dyn+0x1EC = 50 → 容量 400，购买可正常进入流程。
         //    另: op 60 (ItemDef) 仍需在 413 之前，客户端按 itemId 查定义表，查不到整条丢弃。
         UserInventory(listOf(inventory, inventory)), MyPageSlots(),
+        // S→C op 274 ×2（进频道握手推送 #4/#5，抓包 seq=109/112）：把两页 My Page 的
+        // 情侣槽钉成当前角色卡。此前只在注释里写了、实际没发，客户端收不到就卡在
+        // “正在连接”，replay enter 也缺 op 274。itemId 按当前角色查角色卡表。
+        UserItemUpdate(slotType = 0, itemId = ItemDefCatalog.characterCardItemId(bomber)),
+        UserItemUpdate(slotType = 1, itemId = ItemDefCatalog.characterCardItemId(bomber)),
         // op 122 是抓包线序里原服自己的 Lucci 同步（不是给 op 20 兜底），这里保留以对齐 seq；
         // op 20 第 8 栏现在也带同一个值，两者谁先谁后都不再影响余额。
         UserDynamicInfoValue(0, lucci), FxConfig(), DynamicMapInfo(),
@@ -121,10 +129,10 @@ val JoinSessionReq = PKTHandler { c ->
         ), ShopVersion(), CoupleStateSync(), WelcomeNotice(),
         UserInventoryInfo(),
         JoinSessionResult(
-            player?.let { lobbyRosterFor(it.charName, it.userId) }
-                ?: lobbyRosterFor(PlayerService.activeProfile.charName, PlayerService.activeProfile.userId)
+            player?.let { liveLobbyRoster(it.charName, it.userId) }
+                ?: liveLobbyRoster(PlayerService.activeProfile.charName, PlayerService.activeProfile.userId)
         ),
-        SessionList(),
+        SessionList(liveSessionEntries()),
         ChatSystemNotice(CHANNEL_OPEN_SOURCE_NOTICE),
     )
     if (debugMode) {

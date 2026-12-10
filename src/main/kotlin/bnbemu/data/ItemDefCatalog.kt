@@ -131,4 +131,16 @@ object ItemDefCatalog {
     }
 
     fun find(itemId: Int): ItemDefEntry? = byId[itemId]
+
+    /**
+     * 当前角色的基础角色卡 itemId（S→C op 274 用）。
+     * 基础角色卡落在分类 15（[ItemCategory.SPEAKER]），名字就是角色模型名
+     * （抓包：itemId 1 = "Dao"）；查不到时回落 1（Dao），绝不返回 0。
+     */
+    fun characterCardItemId(bomber: Int): Int {
+        val model = CharacterRules.bomberModelName(bomber)
+        return BASE_ITEMS.firstOrNull {
+            it.category == ItemCategory.SPEAKER && it.name == model
+        }?.itemId ?: 1
+    }
 }

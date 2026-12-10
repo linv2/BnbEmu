@@ -2,6 +2,7 @@ package bnbemu.netty
 
 import bnbemu.codec.CRC8
 import bnbemu.domain.MAX_SESSION_SLOTS
+import bnbemu.server.BattleActor
 import bnbemu.server.Room
 import bnbemu.utils.ServerConfig
 import bnbemu.utils.debugMode
@@ -225,6 +226,24 @@ object BattleUdpBridge : SimpleChannelInboundHandler<DatagramPacket>() {
     var humanEndpoint: InetSocketAddress? = null
         private set
 
+    /**
+     * 按账号 userId 登记的真人 UDP 端点（多人模式用）。
+     * 单人模式只用 [humanEndpoint]（最后一次发包人）；多人时 Bot 的
+     * Probe/Move 必须发给房间内**每一个**真人，不能只发给最后一个人。
+     * 端点来源：3839 握手包带的 userId、或 3840+ 帧按槽位反查的 userId。
+     */
+    private val endpointsByUserId = ConcurrentHashMap<Int, InetSocketAddress>()
+
+    /** 指定房间内所有真人玩家的 UDP 端点（按槽位顺序）；学不到时回落单人端点。 */
+    fun humanEndpointsForRoom(room: Room): List<InetSocketAddress> {
+        val battle = room.battle ?: return listOfNotNull(humanEndpoint)
+        val endpoints = (0 until MAX_SESSION_SLOTS).mapNotNull { slotId ->
+            val actor = battle.slotState(slotId)?.actor
+            if (actor is BattleActor.Human) endpointsByUserId[actor.userId] else null
+        }
+        return endpoints.ifEmpty { listOfNotNull(humanEndpoint) }
+    }
+
     private val loggedFirstRecv = AtomicBoolean(false)
     private val loggedFirstSend = AtomicBoolean(false)
 
@@ -250,6 +269,7 @@ object BattleUdpBridge : SimpleChannelInboundHandler<DatagramPacket>() {
 
     fun resetSessionEndpoints() {
         humanEndpoint = null
+        endpointsByUserId.clear()
         resetBattleLogFlags()
     }
 
@@ -259,9 +279,12 @@ object BattleUdpBridge : SimpleChannelInboundHandler<DatagramPacket>() {
     }
 
     /** 记录或更新真人客户端的局内 UDP 地址（可由 3839 握手包或 3840+ 局内包触发）。 */
-    fun learnHumanEndpoint(sender: InetSocketAddress, source: String) {
+    fun learnHumanEndpoint(sender: InetSocketAddress, source: String, userId: Int? = null) {
         val prev = humanEndpoint
         humanEndpoint = sender
+        if (userId != null && userId != 0) {
+            endpointsByUserId[userId] = sender
+        }
         if (prev != sender) {
             Logger.info("[BattleUDP] 学习真人 UDP 端点: $sender (source=$source)")
         }
@@ -294,39 +317,100 @@ object BattleUdpBridge : SimpleChannelInboundHandler<DatagramPacket>() {
             return
         }
 
+        // 发包人槽位：Probe 取 slotId，Move 取 senderSlot（内层 packed slot 与之一致）。
+        val senderSlot = frames.firstNotNullOfOrNull { frame ->
+            when (frame) {
+                is BattleUdpCodec.DecodedPeerFrame.Probe -> frame.slotId
+                is BattleUdpCodec.DecodedPeerFrame.Move -> frame.senderSlot
+                is BattleUdpCodec.DecodedPeerFrame.OtherData -> null
+            }
+        } ?: -1
+
+        // 多房间共存：帧只投递给发包人所在的房间（此前投递给所有房间，
+        // A 房玩家移动会写进 B 房的对局）。定位不到房间时丢弃，不再广播。
+        val room = resolveRoom(sender, senderSlot)
+        if (room == null) {
+            if (debugMode) {
+                Logger.debug("[BattleUDP] 无法定位发包房间 from=$sender slot=$senderSlot, 丢弃")
+            }
+            return
+        }
+        val battle = room.battle
+
+        // 学习端点：按发包槽位反查真人 userId 登记（Bot 发包也靠它找到房间内所有真人）。
+        if (battle != null && senderSlot in 0 until MAX_SESSION_SLOTS) {
+            val actor = battle.slotState(senderSlot)?.actor
+            if (actor is BattleActor.Human) {
+                endpointsByUserId[actor.userId] = sender
+            }
+        }
         learnHumanEndpoint(sender, "udp${localPort ?: DEFAULT_BATTLE_UDP_PORT}")
         if (loggedFirstRecv.compareAndSet(false, true)) {
             Logger.info("[BattleUDP] 收到首帧真人局内 UDP: from=$sender localPort=$localPort frames=${frames.size} first=${frames.first()}")
         }
-        // 多房间共存：局内 UDP 帧投递给所有正在进行的对局（端点解析仍是全局，见 humanEndpoint）。
-        val rooms = Room.allRooms()
-        if (rooms.isEmpty()) return
-        rooms.forEach { room ->
-            room.post {
-                val battle = room.battle ?: return@post
-                for (frame in frames) {
-                    when (frame) {
-                        is BattleUdpCodec.DecodedPeerFrame.Probe -> {
-                            // 客户端发起 Peer 探测，立刻替所有服务端 Bot 回保活探测，建立对端连通态
-                            battle.onHumanUdpProbe(sender)
-                        }
-                        is BattleUdpCodec.DecodedPeerFrame.Move -> {
-                            battle.onHumanUdpMove(
-                                slotId = frame.slotId,
-                                posX = frame.posX,
-                                posY = frame.posY,
-                                action = frame.action,
-                            )
-                        }
-                        is BattleUdpCodec.DecodedPeerFrame.OtherData -> {
-                            if (debugMode) {
-                                Logger.debug("[BattleUDP] 忽略非移动局内包 slot=${frame.senderSlot} innerType=${frame.innerType}")
-                            }
+
+        // 真人之间中继：本包是发给某个人类槽位对端（收到端口 3840+目标槽）的帧时，
+        // 把原始数据报原样转发给该真人——客户端之间没有直连，只能靠服务器中继
+        // 互相看到移动。不中继发给 Bot 槽的帧（那是给服务端 Bot 的，只进仿真），
+        // 否则对方会收到同一帧两次。
+        val targetSlot = (localPort ?: -1) - basePort
+        if (battle != null && targetSlot in 0 until MAX_SESSION_SLOTS) {
+            val targetActor = battle.slotState(targetSlot)?.actor
+            if (targetActor is BattleActor.Human) {
+                val target = endpointsByUserId[targetActor.userId]
+                if (target != null && target != sender) {
+                    ch.writeAndFlush(DatagramPacket(Unpooled.wrappedBuffer(raw), target))
+                }
+            }
+        }
+
+        room.post {
+            val liveBattle = room.battle ?: return@post
+            for (frame in frames) {
+                when (frame) {
+                    is BattleUdpCodec.DecodedPeerFrame.Probe -> {
+                        // 客户端发起 Peer 探测，立刻替所有服务端 Bot 回保活探测，建立对端连通态
+                        liveBattle.onHumanUdpProbe(sender)
+                    }
+                    is BattleUdpCodec.DecodedPeerFrame.Move -> {
+                        liveBattle.onHumanUdpMove(
+                            slotId = frame.slotId,
+                            posX = frame.posX,
+                            posY = frame.posY,
+                            action = frame.action,
+                        )
+                    }
+                    is BattleUdpCodec.DecodedPeerFrame.OtherData -> {
+                        if (debugMode) {
+                            Logger.debug("[BattleUDP] 忽略非移动局内包 slot=${frame.senderSlot} innerType=${frame.innerType}")
                         }
                     }
                 }
             }
         }
+    }
+
+    /**
+     * 按发包人定位其所在的房间（有进行中对局的房间才算）：
+     * 1) 发包人 TCP 远端 IP 与房内真人连线 IP 一致（同一 NAT 出口）；
+     * 2) 只有一间房在进行对局；
+     * 3) 只有一间房在该槽位上有真人。
+     * 三者都不命中时返回 null（丢弃，不广播到别的房间）。
+     */
+    private fun resolveRoom(sender: InetSocketAddress, slotId: Int): Room? {
+        val rooms = Room.allRooms().filter { it.battle != null }
+        if (rooms.isEmpty()) return null
+        rooms.firstOrNull { room ->
+            room.uniqueClients.any { client ->
+                val remote = runCatching { client.ch.remoteAddress() }.getOrNull() as? InetSocketAddress
+                remote?.address == sender.address
+            }
+        }?.let { return it }
+        if (rooms.size == 1) return rooms.single()
+        val bySlot = rooms.filter { room ->
+            room.battle?.slotState(slotId)?.actor is BattleActor.Human
+        }
+        return bySlot.singleOrNull()
     }
 
     fun sendProbe(slotId: Int, target: InetSocketAddress? = humanEndpoint): Boolean {
@@ -335,6 +419,15 @@ object BattleUdpBridge : SimpleChannelInboundHandler<DatagramPacket>() {
         val bytes = BattleUdpCodec.encodeProbeFrame(slotId)
         ch.writeAndFlush(DatagramPacket(Unpooled.wrappedBuffer(bytes), addr))
         return true
+    }
+
+    /** 给指定房间内所有真人发 Bot 保活探测（多人时不能只发给最后一个人）。 */
+    fun sendProbeToRoom(room: Room, slotId: Int): Boolean {
+        var sent = false
+        humanEndpointsForRoom(room).forEach { target ->
+            sent = sendProbe(slotId, target) || sent
+        }
+        return sent
     }
 
     fun sendBotMove(
@@ -364,5 +457,23 @@ object BattleUdpBridge : SimpleChannelInboundHandler<DatagramPacket>() {
         }
         ch.writeAndFlush(DatagramPacket(Unpooled.wrappedBuffer(bytes), addr))
         return true
+    }
+
+    /** 给指定房间内所有真人发 Bot 移动帧（多人时不能只发给最后一个人）。 */
+    fun sendBotMoveToRoom(
+        room: Room,
+        slotId: Int,
+        userId: Int,
+        posX: Int,
+        posY: Int,
+        action: Int,
+        seq: Int,
+        sessionKey: Int = 0,
+    ): Boolean {
+        var sent = false
+        humanEndpointsForRoom(room).forEach { target ->
+            sent = sendBotMove(slotId, userId, posX, posY, action, seq, sessionKey, target) || sent
+        }
+        return sent
     }
 }

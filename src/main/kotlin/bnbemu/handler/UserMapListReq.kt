@@ -4,6 +4,7 @@ import bnbemu.codec.encodeName
 import bnbemu.domain.AppearanceRules
 import bnbemu.netty.PKTHandler
 import bnbemu.packet.lobby.SessionList
+import bnbemu.packet.lobby.liveSessionEntries
 import bnbemu.packet.lobby.SelfUserInfoEntry
 import bnbemu.packet.lobby.SelfUserInfo
 import bnbemu.service.PlayerService
@@ -31,6 +32,6 @@ val SelfUserInfoReq = PKTHandler { c ->
                 expPercent = AppearanceRules.expPercent(player),
             )
         ),
-        SessionList(),
+        SessionList(liveSessionEntries()),
     )
 }

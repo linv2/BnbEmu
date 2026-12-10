@@ -147,7 +147,17 @@ object HandlerRouterUDP : SimpleChannelInboundHandler<DatagramPacket>() {
 
     /** 多房间共存：UDP 握手探测投递给所有正在进行对局的房间。 */
     private fun probeAllBattles(sender: InetSocketAddress) {
-        Room.allRooms().forEach { room -> room.post { room.battle?.onHumanUdpProbe(sender) } }
+        // 3839 握手探测：只唤醒发包人所在房间的 Bot（此前唤醒所有房间的 Bot，
+        // A 房握手会让 B 房 Bot 也向 B 房真人发探测）。发包人不在任何房间时
+        // （赛前握手）仍唤醒全部，保持单机行为不变。
+        val rooms = Room.allRooms().filter { it.battle != null }
+        val own = rooms.filter { room ->
+            room.uniqueClients.any { client ->
+                val remote = runCatching { client.ch.remoteAddress() }.getOrNull() as? InetSocketAddress
+                remote?.address == sender.address
+            }
+        }
+        (own.ifEmpty { rooms }).forEach { room -> room.post { room.battle?.onHumanUdpProbe(sender) } }
     }
 
     override fun channelRead0(ctx: ChannelHandlerContext, packet: DatagramPacket) {
@@ -178,7 +188,7 @@ object HandlerRouterUDP : SimpleChannelInboundHandler<DatagramPacket>() {
             // CWaitForLoginDlg::OnTimer / UDP handshake probe
             0 -> {
                 val userId = if (buf.readableBytes() >= 4 + crcLenUDP) buf.readInt() else 0
-                BattleUdpBridge.learnHumanEndpoint(sender, "udp3839/op0")
+                BattleUdpBridge.learnHumanEndpoint(sender, "udp3839/op0", userId)
                 probeAllBattles(sender)
                 // CWaitForLoginDlg::OnAckUDPCommunication
                 ctx.sendUDP(sender, 2) {}
@@ -186,13 +196,13 @@ object HandlerRouterUDP : SimpleChannelInboundHandler<DatagramPacket>() {
 
             1 -> {
                 val userId = if (buf.readableBytes() >= 4 + crcLenUDP) buf.readInt() else 0
-                BattleUdpBridge.learnHumanEndpoint(sender, "udp3839/op1")
+                BattleUdpBridge.learnHumanEndpoint(sender, "udp3839/op1", userId)
                 probeAllBattles(sender)
             }
 
             11 -> {
                 val userId = if (buf.readableBytes() >= 4 + crcLenUDP) buf.readInt() else 0
-                BattleUdpBridge.learnHumanEndpoint(sender, "udp3839/op11")
+                BattleUdpBridge.learnHumanEndpoint(sender, "udp3839/op11", userId)
                 probeAllBattles(sender)
             }
 
