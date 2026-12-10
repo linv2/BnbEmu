@@ -84,3 +84,48 @@ cd ~/workspace/BnbEmu && python3 tools/replay_test.py
 回放详情（最终一次，00:55 左右）：`[first] 5 包 ops=[193, 2, 67, 1, 51]`、`[login] 8 包 ops=[4, 11, 13, 12, 11, 13, 13, 13]`、`[enter] 43 包 CRC8 全部通过（含 274×2）`、`[connect] 1 包 ops=[7]`。`[practice]` 用例因仓库里没有 `tools/replay_practice_cs.bin` 文件而无法运行（此前就缺失，与本次改动无关）。
 
 环境插曲：00:42 左右发现 `/root/.m2/repository` 被清空（79 个 jar 全缺失），本地服务器无法启动；用 `~/workspace/resolve_cp.py` 从 Maven Central 重新下载依赖后恢复（79/79，0 缺失），编译与回放均恢复正常。`/root/.m2` 不持久，后续编译前需先检查 jar 是否还在。
+
+## 六、遥控水泡手动引爆（2026-12-11 早晨，本地 dev 新增提交）
+
+背景：道具 action 28（RemoteBomb）放泡走 C→S op 106，`bombFlags` 置 0x40 位（CA.exe 0x46649B），
+但服务端此前只认 0x20 发射位，0x40 也照常挂 2.8s 引信，遥控泡会自己提前炸（见第四节的道具表第 4 条原注）。
+
+### 改动（提交 `[battle] 遥控水泡手动引爆：0x40 挂起引信，手动触发引爆`）
+| 文件 | 改动 |
+|---|---|
+| `server/BattleSession.kt` | `addBomb` 对 `isRemote` 挂起引信（`expireAt = Long.MAX_VALUE`，`onTick` 永不到期）；新增 `hasPendingRemoteBomb(slotId)`、`detonateRemoteBomb(slotId, broadcast=true)`（先 `removeBombByIdOrCell` 从仿真池移除，再广播 S→C op 138 state=0 并跑仿真爆炸链路，与飞镖 `onBombHit` 即时分支同构）、`detonateBombNow`（通用立即引爆路径，含发射泡落地激活排程取消与 state=1 防御补发） |
+| `handler/battle/SetBomberEventReq.kt` | 注释更新（0x40 挂起语义）；槽位已有未引爆遥控泡时又发 op 106/0x40，只记 debug 日志供真机抓包比对，不改行为 |
+| `server/ChatDebugCommands.kt` | 新增调试命令 `!detonate [slot]`（缺省 = 自己），直接调通 `detonateRemoteBomb`，用于真机验证整条引爆链路 |
+| `src/test/kotlin/bnbemu/netty/RemoteBombTest.kt`（新） | 6 项：遥控泡 10 秒不自动炸、手动引爆只下一包 op138 state=0 且不二次引爆、引爆后 onTick 不重炸、普通泡 2.8s 照常到期、无遥控泡/只有普通泡/越界槽位时返回 false、op139 原样回显 bombFlags=0x41 |
+| `docs/agents-notes-battle.md` | 道具表第 4 条（action 28）更新为已实现 + 触发方式待确认 |
+
+### 手动引爆触发方式的证据结论
+- 已钉死：放下是 op 106/0x40（`0x46649B`，见道具表）。
+- **再按一次道具键发什么包，在现有资料里找不到确凿证据**。查过 `docs/agents-notes-battle.md` 全文、
+  `tools/rev_op*.py`、`handler/battle/` 全部 handler；`reference/CA.exe.c` 本地没有（`reference/` 目录不存在，
+  `tools/rev_ca.py` 指向的 `F:\Games\PopTag\CA.exe` 也不在 VM 里）。候选有三：
+  (a) 重发 op 106/0x40；(b) op 112 action=0x00 带 RemoteBomb itemType——**已排除**，
+  它在每次用道具成功后都会发（含第一次放下），按它引爆等于放下即炸；
+  (c) op 108 本地早爆（delayMs=0）——若客户端真这么发，现有的 `onBombHit` 已能接住。
+- 因此**没有猜包硬编码触发**，只实现「挂起引信 + 服务端可引爆的内部接口」+ `!detonate` 调试命令；
+  触发方式待真机抓包确认（放下遥控泡后按第二次道具键，看客户端发什么包）。
+
+### 验证结果
+- standalone kotlinc 编译 EXIT 0（`/root/.m2` 再次被清空后先跑 `resolve_cp.py` 恢复 79/79）。
+- 回放 `tools/replay_test.py`：first ✓（5 包）、login ✓（8 包）、enter ✓（43 包 CRC8 全过）、connect ✓（1 包）；
+  practice 用例仍因缺失 `tools/replay_practice_cs.bin` 无法运行（此前就缺失，与本次改动无关）。
+- **单元测试未能执行**（见下），不是测试代码问题：`RemoteBombTest` 6 项已写好并随主代码一起编译通过
+  （standalone kotlinc 主 + 测同模块编译 EXIT 0，internal 可见）。
+- `mvn test` 本地仍跑不了：Kotlin daemon 连不上 localhost registry（`cannot connect to registry: Connection reset`，
+  与 12-11 凌晨同一原因；`-Dkotlin.compiler.execution.strategy=in-process` 未生效）。
+
+### 遗留问题
+1. **单元测试执行被环境阻塞**：`resource/` 子模块是空目录，`MapCatalog.loadAll` 在 `resource/fx/Map` 找不到任何
+   `.bin` 就抛 `IllegalStateException`，任何要开局的测试都起不来。已验证基线：改动前就有的
+   `SetBomberEventTest#testPlainBombReplyStays24BytesAndNeedsNoActivation` 同样以同一错误失败，
+   是前置环境问题，与本次改动无关。补 `resource/` 数据需要克隆上游子模块仓库，本次未做（需另行确认）。
+   ⚠️ **同一点也会影响真机测试**：服务器 `~/bnb/resource/` 同样是空的，真实客户端一开局，
+   `BattleSession` 初始化调 `MapCatalog.of(mapId)` 就会抛错——双人联机测试前必须先解决服务器的 `resource/` 数据。
+2. 触发方式待真机抓包确认（见上）。
+3. 放下者阵亡 / 断线后无人能触发引爆，遥控泡滞留到对局结束（官方行为待验证，候选：随阵亡引爆 / 移除）。
+4. 钉子格例外：遥控泡落在钉子格时仍按现有规则落钉即爆（`addBombInternal` 的 pin override），挂起不生效。
