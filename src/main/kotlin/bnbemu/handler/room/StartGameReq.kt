@@ -79,6 +79,13 @@ val StartGameReq = PKTHandler { c ->
 
     val room = c.room ?: return@PKTHandler
 
+    // 只有房主能开局：此前任何房内成员发 op 92 都能开局（客户端 UI 虽然限制，
+    // 但协议层没校验，误触/恶意客户端会提前开局）。非房主直接忽略，不回 op 111。
+    if (!room.isOwner(c)) {
+        Logger.info("[StartGame] 非房主开局请求忽略 room=${room.sessionId} userId=${c.player?.userId}")
+        return@PKTHandler
+    }
+
     // 普通 PvP 房开局前置校验，实际上用不到，客户端也有校验
     val pvpRejectCode = room.validateNormalPvpStart()
     if (pvpRejectCode != null) {
