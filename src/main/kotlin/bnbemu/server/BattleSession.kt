@@ -1115,6 +1115,20 @@ class BattleSession(
     //   结算包延迟 [BattleConfig.gameOverDelayMs] 下发: 客户端要先播完阵亡动画;
     //   在缓冲期内若另一方也全灭则升级为平局。
     //   顺序 op 169 InitGameResult → op 150 GameResult（缺 169/150 不弹结算窗）。
+    /**
+     * 对局中真人断线（TCP 断开）或退出房间：按死亡处理，避免幽灵槽留在
+     * 仿真里存活、导致对局无法结算。已死亡 / 非真人 / 非进行中对局时无操作。
+     */
+    fun onHumanDisconnect(slotId: Int) {
+        assertInEventLoop()
+        if (isDestroyed || phase != Phase.RUNNING) return
+        val state = slotStates.getOrNull(slotId) ?: return
+        val actor = state.actor
+        if (actor !is BattleActor.Human) return
+        Logger.info("[Battle] 真人断线判负 slot=$slotId userId=${actor.userId}")
+        onBomberDie(slotId)
+    }
+
     fun onBomberDie(slotId: Int) {
         assertInEventLoop()
         if (monster?.isTransitioningOrLoading == true) return
