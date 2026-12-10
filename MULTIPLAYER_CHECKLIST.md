@@ -1,0 +1,86 @@
+# BnbEmu 多人联机改造清单
+
+> 完成时间：2026-12-11 凌晨（CST）｜分支：`dev`（远程 `linv2/BnbEmu`）｜本地仓库 `~/workspace/BnbEmu`
+> 用户指令：查询项目文档、分析代码，实现多人游戏流程；每次修改提交到远程 dev 分支并标注影响范围；完成后生成本清单。
+> 约束：未部署到服务器 1.15.130.47，未重启线上服务，未动服务器 `~/bnb` 与日志同步。
+
+## 一、已实现的多人游戏流程（按步骤）
+
+1. **登录 / 换线**：客户端连 47611 passport 验证 → 连 3838 收 banner → 首连推送 `[193, 2, 67, 1, 51]` → 登录 op 2 → op 4 → 频道列表 → 选频道 → op 6 换线 → op 7 新连线地址（已由 `network.serverIp` 配置取代写死的 127.0.0.1，部署到公网时客户端不再连自己）。
+2. **进频道**：新连线发 op 7 OnConnEstablished → 推送 `[48, 13, 14, 97, 122, 87, 423]` → 客户端发 297/302/310/64/293/78 批次 → 服务端回 `[310, 302, 254, 72, 293, 78, 4×2, 227, 60, 310, 302]` → 发 op 81 空包 → **进频道握手推送** `[413, 198, 200, 274×2, 122, 212, 210, 87, 65, 204, 66, 14, 20, 261, 247, 423, 81, 72]`。
+   - op 274（My Page 角色卡）此前从未发出，客户端卡“正在连接”；现已补发（见提交 522dcf3）。
+   - op 72 用户列表与 op 81 名册此前是写死的 2006 年抓包样本；现按真实在线玩家生成（见提交 91bf1b7），两个真人进同一频道能互相看到对方。
+3. **建房 / 进房 / 快速加入**：多房间共存（房号从 75 起按连接递增，`Room.registry` + op 86 增量广播，提交 117e968/1a296e8/5f7a794 已有）；op 76 加入房间、op 77 快速加入已有；本次快速加入改为跳过进行中房间、逐个尝试候选房（见提交 eb27bae）。
+4. **房间内**：房主转交、房间保留/解散规则、房间广播 `Room.BC`、聊天房间感知、准备 op 84→102、房详情 op 67→85、开局校验 `validateNormalPvpStart` 均已有；本次加了**只有房主能开局**的协议层校验（见提交 1aaea21）。
+5. **开局**：房主发 op 92 → 校验 → op 111/112/100/136。op 136 的真人槽位此前对端表为空且 `peerTimeoutSec=1`；现在真人槽位也填服务器中继端点 `(host, 3840+slot)×3`，多真人时 `peerTimeoutSec=10`（见提交 10a60ce）。
+6. **局内同步**：真人移动帧（UDP 3840+）由服务器按房间路由、原样中继给目标真人；Bot 的 Probe/Move 发给房间内每一个真人；帧不再投递给所有房间（见提交 10a60ce）。
+7. **结算 / 断线**：双人结算 `settleMatch`（只结算真人）、`onLastTeamStanding` 已有；本次加了对局中真人断线按死亡处理，断线方判负、存活方直接获胜结算，不再留幽灵槽（见提交 9dd374b）。
+
+## 二、提交记录（dev 分支，全部基于 main 117e968）
+
+| 哈希 | 标题 | 影响范围 |
+|---|---|---|
+| `125f4ea` | [network] Config 增加 serverIp，取代写死的 127.0.0.1 | network / Config：`Config.yaml`、`ServerConfig.kt`、`MultiServerInit.kt`、`ChannelsExtraInfo.kt`、`ResConnectToSvr.kt`（5 文件） |
+| `522dcf3` | [lobby] 进频道握手补发 S→C op 274 | lobby / 进频道握手：`JoinSessionReq.kt`、`ItemDefCatalog.kt`（2 文件） |
+| `91bf1b7` | [lobby] 频道用户列表与名册改用真实在线玩家 | lobby / op 72、op 81：`ClientSocket.kt`、`SessionList.kt`、`JoinSessionResult.kt`、`JoinSessionReq.kt`、`UserMapListReq.kt`（5 文件） |
+| `10a60ce` | [battle] 局内 UDP 按房间路由并在真人之间中继 | battle / 局内 UDP：`BattleUdpBridge.kt`、`NettyServer.kt`、`Room.kt`、`StartGameReq.kt`（4 文件） |
+| `9dd374b` | [battle] 对局中真人断线按死亡处理，避免幽灵槽 | battle / 对局中断线：`BattleSession.kt`、`Room.kt`（2 文件） |
+| `eb27bae` | [room] 快速加入跳过进行中房间，逐个尝试候选房 | room / op 77：`JoinFreeSessionReq.kt`（1 文件） |
+| `1aaea21` | [room] 开局请求只接受房主，非房主忽略 | room / op 92：`StartGameReq.kt`（1 文件） |
+| （本文件） | [docs] 多人联机改造清单 | docs：`MULTIPLAYER_CHECKLIST.md` |
+
+## 三、缺口修复状态
+
+| # | 缺口 | 分级 | 状态 |
+|---|---|---|---|
+| 1 | S→C op 274 从未发出，进频道卡“正在连接” | 必须有 | ✅ 已修复（522dcf3）。回放 enter 由 41 包变 43 包，含 274×2 |
+| 2 | 真人局内 UDP 移动不中继，对方看不到自己移动 | 必须有 | ✅ 已修复（10a60ce）。3840+ 帧按目标槽原样转发给对应真人；Bot 槽帧只进仿真不转发 |
+| 3 | 全局单一人 UDP 端点，Bot 帧只发给最后一个人 | 必须有 | ✅ 已修复（10a60ce）。`endpointsByUserId` 按账号登记端点，Bot 帧按房间 fan-out |
+| 4 | UDP 帧广播到所有房间，跨房串流 | 必须有 | ✅ 已修复（10a60ce）。`resolveRoom()` 按 TCP 远端 IP / 单房间 / 槽位真人定位所属房间，定位不到丢弃；3839 握手探测也只唤醒发包人所在房间的 Bot |
+| 5 | 频道用户列表与名册是写死的抓包样本 | 必须有 | ✅ 已修复（91bf1b7）。`liveSessionEntries()` / `liveLobbyRoster()` 按真实在线玩家生成；无人在线时回落样本，回放逐字节行为不变 |
+| 6 | 对局中真人断线留幽灵槽，对局无法结算 | 必须有 | ✅ 已修复（9dd374b）。`leaveMember` 调 `onHumanDisconnect` → `onBomberDie` 判负结算；房主断线仍按 `dissolveAfterBattle` 规则 |
+| 7 | op 136 真人槽对端表为空，客户端不知往哪发 | 应该有 | ✅ 已修复（10a60ce）。真人槽填服务器中继端点；多真人时 `peerTimeoutSec=10` |
+| 8 | 快速加入不跳过进行中房间 | 应该有 | ✅ 已修复（eb27bae）。预过滤 `battle == null`，失败时试下一个候选房 |
+| 9 | 任何房内成员都能发 op 92 开局 | 可以后做 | ✅ 已修复（1aaea21）。非房主请求直接忽略 |
+| 10 | C→S op 274 的 handler（`Unk_274.kt`）空消费 | 可以后做 | ⏸ 未做。客户端发它是来清空 My Page 槽位，服务端现只空消费；不影响多人流程，建议后续只记日志即可 |
+
+此前已确认不是缺口（未重复做）：op 76/77 加入房间、多房间共存与 op 86 增量广播、房主转交与房间解散规则、房间广播、双人结算、队伍胜负判定、大厅/房间聊天、开局校验、房详情、准备广播。
+
+## 四、仍未实现的部分与下一步建议
+
+1. **双人真机联机实测（最重要）**：本地回放只能验证 TCP 握手与包格式，UDP 中继、断线判负、快速加入、房主校验都未经两个真实客户端验证。下一步：把 dev 部署到 1.15.130.47（服务器 `Config.yaml` 已是 `serverIp: 1.15.130.47`，部署时用 `sync-bnb.sh push`，注意它排除服务器 Config），用户用两个客户端进同一房间开局，确认：① 对方移动实时可见；② 一方断线后另一方正常结算获胜；③ 快速加入进空闲房；④ 非房主点开始无反应。
+2. **单元测试未跑**：本地 Maven 因 Kotlin daemon 连不上 localhost 而失败，本次只用 standalone kotlinc 编译 + 回放验证。服务器上 `mvn compile` 可用，建议部署前在服务器上跑一次 `mvn test`（重点关注 `NormalPvpBotTest` 与 `JoinFreeSessionReqTest`）。
+3. **op 274 C→S 回包**：客户端进频道后会回发 274/274/281 → 276，服务端现只空消费 op 274，未验证是否需要回包；真机测试时看日志里有无异常。
+4. **大厅期周期推送未实现**：op 81 名册 / op 72 / op 122 / op 87 / op 86 的周期重发此前就未实现（仅单次），多人在线时名册不会自动刷新，靠进出频道触发；后续可按抓包周期补上。
+5. **同一 NAT 下多客户端的房间定位**：`resolveRoom` 先按 TCP 远端 IP 匹配，同一出口 IP 的两个玩家在不同房间时靠“该槽位是真人”的唯一房间兜底；若两房间同一槽位都是真人且同出口 IP，帧可能定位不到而被丢弃。真机测试时留意该场景，必要时改按 UDP 源端口 + 握手 userId 绑定。
+6. **op 274 逐字节断言**：回放 enter 对 op 274 两变体逐字节断言已通过；但 `characterCardItemId` 按“分类 15 + 模型名”查角色卡，若后续加新角色需同步检查映射。
+
+## 五、本地编译与回放测试结果
+
+编译命令（每次改动后都跑，standalone kotlinc，Maven 本机 daemon 失败）：
+
+```bash
+cd ~/workspace/BnbEmu
+~/workspace/kotlin-compiler/kotlinc/bin/kotlinc -jvm-target 17 -Xcontext-parameters \
+  -Xplugin=$HOME/workspace/kotlin-serialization-plugin.jar \
+  -cp "$(cat ~/workspace/cp.txt)" -d target/classes $(find src/main/kotlin -name "*.kt")
+cp -r src/main/resources/* target/classes/
+```
+
+回放命令（先本地启动服务器 `~/workspace/start-bnb-local.sh`，再跑）：
+
+```bash
+cd ~/workspace/BnbEmu && python3 tools/replay_test.py
+```
+
+| 时间（CST 2026-12-11） | 编译 | 回放 first / login / enter / connect |
+|---|---|---|
+| 00:38 | build2 EXIT 0（提交 522dcf3，op 274） | first ✓ login ✓ enter 43 包含 274×2 ✓ connect ✓ |
+| 00:41 | build3 EXIT 0（提交 91bf1b7，真实列表） | 同上，全部 CRC8 通过 |
+| 00:50 | build4 EXIT 0（提交 10a60ce，UDP 中继） | 同上，全部 CRC8 通过 |
+| 00:52 | build5 EXIT 0（提交 9dd374b，断线判负） | 同上，全部 CRC8 通过 |
+| 00:55 | build6 EXIT 0（提交 eb27bae + 1aaea21） | 同上，全部 CRC8 通过 |
+
+回放详情（最终一次，00:55 左右）：`[first] 5 包 ops=[193, 2, 67, 1, 51]`、`[login] 8 包 ops=[4, 11, 13, 12, 11, 13, 13, 13]`、`[enter] 43 包 CRC8 全部通过（含 274×2）`、`[connect] 1 包 ops=[7]`。`[practice]` 用例因仓库里没有 `tools/replay_practice_cs.bin` 文件而无法运行（此前就缺失，与本次改动无关）。
+
+环境插曲：00:42 左右发现 `/root/.m2/repository` 被清空（79 个 jar 全缺失），本地服务器无法启动；用 `~/workspace/resolve_cp.py` 从 Maven Central 重新下载依赖后恢复（79/79，0 缺失），编译与回放均恢复正常。`/root/.m2` 不持久，后续编译前需先检查 jar 是否还在。
