@@ -66,8 +66,9 @@ data class LoginServerEntry(
     /** 端口，抓包 3838（0x0EFE） */
     val port: Int = 3838,
     /**
-     * nFlag：抓包 0。客户端 sub_6CAFB8 (:621165) 用 `i[8] == a2` 把该字段与传入的服务器序号
-     * 比对后筛选出候选登录服务器，语义未钉死，保持抓包值即可。
+     * nFlag：服务器组序号。客户端按 nation 算序号（english 恒 0；china = 注册表
+     * LastMultiServerSN + 1，缺失时 2，范围 1..6），只挑 flag 相等的条目连接
+     * （0x683aae 算序号、0x6cafb8 筛选，2026-12-11 REA + 真机证实）。
      */
     val flag: Int = 0,
 )
@@ -77,10 +78,17 @@ internal val EN_MULTI_SERVERS = listOf(
     MultiServerEntry(name = "PopTag", label = "Main Server"),
 )
 
-/** 抓包 login 服务器表（一条 3838）；IP 取 Config.yaml network.serverIp，默认回环地址 */
-internal val EN_LOGIN_SERVERS = listOf(
-    LoginServerEntry(ip = ServerConfig.current.network.serverIp, port = 3838, flag = 0),
-)
+/**
+ * login 服务器表（3838）；IP 取 Config.yaml network.serverIp，默认回环地址。
+ *
+ * flag 是服务器组序号，客户端按 nation 算序号后只挑 flag 相等的条目（0x68f94a→0x6cafb8）：
+ * english 序号恒 0；china 序号 = 注册表 LastMultiServerSN + 1（缺失时 2，范围 1..6）。
+ * 只下发 flag=0 时 china 客户端筛选为空、连接前就报 ErrCannotLogin（2026-12-11 真机证实）。
+ * 故同一 IP/端口下发 flag 0..6 共 7 条全覆盖；筛选只取相等者，登录条目不在 UI 显示。
+ */
+internal val EN_LOGIN_SERVERS = (0..6).map { flag ->
+    LoginServerEntry(ip = ServerConfig.current.network.serverIp, port = 3838, flag = flag)
+}
 
 /** info 流末字节：当前服务器序号（抓包 0） */
 internal const val EN_CURRENT_SERVER = 0
