@@ -96,12 +96,12 @@ class LowOpHandlerCompletionTest {
     }
 
     @Test
-    fun `41 个目标 opcode 全部绑定且 Handler 总数增至 144`() {
+    fun `41 个目标 opcode 全部绑定且 Handler 总数增至 269`() {
         assertEquals(41, TARGET_OPS.size)
         for (op in TARGET_OPS) {
             assertNotNull(handlerArray[op], "op $op 未绑定 Handler")
         }
-        assertEquals(144, handlerArray.count { it != null })
+        assertEquals(269, handlerArray.count { it != null })
     }
 
     @Test
