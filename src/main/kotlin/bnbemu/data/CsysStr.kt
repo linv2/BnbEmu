@@ -124,7 +124,7 @@ internal val CAPTURE_SYS_STR: List<SysStrEntry> = listOf(
 // 因此正好 8 种事件 × 4 个 NPC（Prepare 各 4 句）= 28 + 16 = 44 条。
 //
 // ⚠ 文案是本模拟器补写的（真服原文无从取得），只想改措辞时**只改 value、不增删条目**；
-//   若要恢复"与抓包逐字节一致"的登录包，把 EN_SYS_STR 换回 CAPTURE_SYS_STR 即可。
+//   若要恢复"与抓包逐字节一致"的登录包，把 LIVE_SYS_STR 换回 CAPTURE_SYS_STR 即可。
 internal val AI_BATTLE_SAY: List<SysStrEntry> = listOf(
     // ---- Prepare（房间准备阶段 / 开局前，每 NPC 4 句）----
     SysStrEntry("AIBattleSay_Prepare_0_0", "Yo! Let's get this started!"),
@@ -177,8 +177,32 @@ internal val AI_BATTLE_SAY: List<SysStrEntry> = listOf(
     SysStrEntry("AIBattleSay_AILose_3_0", "I'll be back... I always am."),
 )
 
-/** 实际下发的表 = 抓包 38 条 + 激战台词补全（客户端按 key 逐条 merge，顺序无所谓）。 */
-internal val EN_SYS_STR: List<SysStrEntry> = CAPTURE_SYS_STR + AI_BATTLE_SAY
+/** 实际下发的表 = 抓包 38 条（套中文 overlay，见下）+ 激战台词补全（客户端按 key 逐条 merge，顺序无所谓）。 */
+internal val LIVE_SYS_STR: List<SysStrEntry> by lazy { LOCALIZED_CAPTURE_SYS_STR + AI_BATTLE_SAY }
+
+/**
+ * PopTag `zh-CN.tsv` 中文 overlay（key 小写，值里的字面 `\n` 转真换行）。
+ *
+ * 只覆盖抓包 38 条的 value：key、顺序、条数都不变，客户端按 key merge 的语义不受影响；
+ * 44 条 `AIBattleSay_*` 是 BnbEmu 自加的英文台词，暂留英文（用户 2026-12-11 已确认）。
+ * 抓包原表 [CAPTURE_SYS_STR] 本身不动，`captureEntries` 仍是逐字节基准。
+ */
+private val ZH_SYS_STR_OVERLAY: Map<String, String> by lazy {
+    DataResource.text("localization/zh-CN.tsv").lineSequence()
+        .map { it.removePrefix("\uFEFF") }
+        .filter { '\t' in it }
+        .associate {
+            it.substringBefore('\t').lowercase() to
+                it.substringAfter('\t').replace("\\n", "\n")
+        }
+}
+
+/** 下发的 38 条：抓包原表套中文 overlay；没译文的 key 保持英文原文（现 38 条全有译文）。 */
+internal val LOCALIZED_CAPTURE_SYS_STR: List<SysStrEntry> by lazy {
+    CAPTURE_SYS_STR.map { e ->
+        ZH_SYS_STR_OVERLAY[e.key.lowercase()]?.let { e.copy(value = it) } ?: e
+    }
+}
 
 /**
  * csysstr.ssd 单一事实源：38 条文案全部在这里定义，包体实时派生。
@@ -189,8 +213,8 @@ object CsysStr {
     /** 抓包原表 38 条（cap/firstconn_s2c_op2.bin 的逐字节基准）。 */
     val captureEntries: List<SysStrEntry> = CAPTURE_SYS_STR
 
-    /** 实际下发表（38 条抓包 + 44 条激战台词），顺序即线上顺序。 */
-    val entries: List<SysStrEntry> = EN_SYS_STR
+    /** 实际下发表（38 条中文 + 44 条台词），顺序即线上顺序。 */
+    val entries: List<SysStrEntry> = LIVE_SYS_STR
 
     /** csysstr.ssd 缓存体明文：u16 LE 条数 + 逐条两个 u32 LE 长度前缀串。 */
     val plain: ByteArray by lazy { serializePlain(entries) }
