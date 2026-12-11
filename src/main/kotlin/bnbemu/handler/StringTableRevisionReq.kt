@@ -5,6 +5,7 @@ import bnbemu.netty.PKTHandler
 import bnbemu.packet.ChannelsExtraInfo
 import bnbemu.packet.ChannelsNotice
 import bnbemu.packet.ChannelsState
+import bnbemu.packet.NoticeMessage
 
 /**
  * 字符串表/过滤词库版本修订号上报请求 (Opcode 55 / 0x37)
@@ -30,6 +31,10 @@ val StringTableRevisionReq = PKTHandler { c ->
     c.send(
         ChannelsExtraInfo(),
         ChannelsState(),
-        ChannelsNotice("test"),
+        // 大厅欢迎语：PopTag 同款中文（此前是占位 "test"）。
+        ChannelsNotice(
+            noticeTitle = "欢迎来到泡泡堂！",
+            messages = listOf(NoticeMessage(text = "欢迎来到泡泡堂！")),
+        ),
     )
 }

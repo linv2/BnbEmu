@@ -175,7 +175,15 @@ object ShopCatalogData {
         return ssdEncode(buildSsdBlock(plain.copyOfRange(6, plain.size)))
     }
 
-    val DEFAULT_ITEMS: List<ShopItemEntry> by lazy { loadBaseItems() }
+    /**
+     * 下发的商城目录：基础表套 PopTag 中文名 overlay（只换 name，不动价格/数量/结构）。
+     * 原始英文表仍由 [loadBaseItems] 提供（buildBlock 往返基准用它）。
+     */
+    val DEFAULT_ITEMS: List<ShopItemEntry> by lazy {
+        loadBaseItems().map {
+            it.copy(name = LocalChineseNames.item(it.name, it.desc, it.category, it.itemId))
+        }
+    }
 
     private val byProdId: Map<Int, ShopItemEntry> by lazy {
         DEFAULT_ITEMS.associateBy { it.prodId }

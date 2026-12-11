@@ -3,13 +3,13 @@ package bnbemu.data
 import bnbemu.codec.Adler32
 import bnbemu.codec.buildSsdBlock
 import bnbemu.codec.ssdEncode
+import bnbemu.utils.ACP
 import com.charleskorn.kaml.Yaml
 import com.charleskorn.kaml.YamlMap
 import com.charleskorn.kaml.YamlScalar
 import com.charleskorn.kaml.yamlList
 import com.charleskorn.kaml.yamlMap
 import java.io.ByteArrayOutputStream
-import java.nio.charset.StandardCharsets
 
 // ============================================================================
 // fxdynmapinfo 单一事实源：src/main/resources/data/fxdynmapinfo.json
@@ -66,6 +66,17 @@ object FxdynMapInfo {
     val plain: ByteArray by lazy { serializePlain(records) }
 
     /**
+     * 中文本地化后的记录表：display 按 PopTag 中文名换算（见 [LocalChineseNames.map]）；
+     * name/顺序/其余字段不变。实际下发的就是这份，不是上面的英文原表。
+     */
+    val localizedRecords: List<FxdynRecord> by lazy {
+        records.map { it.copy(display = LocalChineseNames.map(it)) }
+    }
+
+    /** 本地化后的明文（实际下发内容）。 */
+    val localizedPlain: ByteArray by lazy { serializePlain(localizedRecords) }
+
+    /**
      * S→C op 212 首字段：客户端 COSmartStream +0x14 的 fxdynmapinfo 校验戳（版本戳）。
      *
      * 反编译链：sub_532337 (CA.exe.c:258183) 写入 CEffectMan+0x24 → sub_531F79 (:258038)
@@ -73,8 +84,11 @@ object FxdynMapInfo {
      * 由 sub_78BB60 (:747998) 对 SSD 块 (a2+5, u32 len) 算 sub_74EE50(0, ...)。
      * 抓包基准 0x36CEE587 已用 cap/fxdynmapinfo_plain.bin (24111 B) 复算一致。
      * 这里从同一份 plain 实时派生，保证 op210 与 op212 永不脱节。
+     *
+     * 注意：defaultBlock 是本地化后的块（display 已换中文），校验戳随之下发内容走；
+     * 英文原表的校验值只留作历史基准，不再下发。
      */
-    private val defaultBlock: ByteArray by lazy { buildBlock(plain) }
+    private val defaultBlock: ByteArray by lazy { buildBlock(localizedPlain) }
 
     val checksum: Int by lazy { ssdStreamChecksum(defaultBlock) }
 
@@ -251,7 +265,9 @@ private class BinWriter {
     }
 
     fun str(s: String) {
-        val b = s.toByteArray(StandardCharsets.ISO_8859_1)
+        // 客户端按 ACP（GBK）解这些串：英文原表是 ASCII，两种编码逐字节相同；
+        // 本地化后的 display 是中文，必须走 ACP，否则 ISO-8859-1 会把中文写成 '?'。
+        val b = s.toByteArray(ACP)
         u32le(b.size)
         raw(b)
     }

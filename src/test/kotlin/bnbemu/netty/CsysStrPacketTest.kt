@@ -6,6 +6,7 @@ import bnbemu.data.CsysStr
 import bnbemu.data.CsysStr.serializePlain
 import bnbemu.data.SysStrEntry
 import bnbemu.packet.FirstInfoInit
+import bnbemu.utils.ACP
 import io.netty.buffer.Unpooled
 import org.junit.jupiter.api.Assertions.assertArrayEquals
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -52,7 +53,9 @@ class CsysStrPacketTest {
         var off = 2
         fun readStr(): String {
             val len = u32le(plain, off)
-            val s = String(plain, off + 4, len, Charsets.ISO_8859_1)
+            // 客户端按 ACP 解串：ACP 已是 MS936（GBK），中文与 ASCII 都能无损还原；
+            // 此前 windows-1252 时这里用 ISO_8859_1 逐字节比对，两者对 ASCII 等价。
+            val s = String(plain, off + 4, len, ACP)
             off += 4 + len
             return s
         }
@@ -125,8 +128,11 @@ class CsysStrPacketTest {
         assertEquals(82, CsysStr.entries.size, "38 条抓包 + 44 条台词")
         for (e in CsysStr.entries) {
             assertTrue(e.value.isNotBlank(), "${e.key} 的文案为空，客户端会显示成空行")
-            assertTrue(e.key.all { it.code < 0x80 } && e.value.all { it.code < 0x80 },
-                "${e.key} 含非单字节字符，ss() 走 ACP 编码会串味")
+            // key 必须保持 ASCII（客户端按 key 小写建索引）；value 可以是中文，
+            // 但必须能经 ACP（MS936/GBK）编解码无损往返，否则 ss() 写盘会串味。
+            assertTrue(e.key.all { it.code < 0x80 }, "${e.key} 的 key 含非 ASCII 字符")
+            assertEquals(e.value, String(e.value.toByteArray(ACP), ACP),
+                "${e.key} 的文案经 ACP 编解码必须无损")
         }
     }
 

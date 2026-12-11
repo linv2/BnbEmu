@@ -142,14 +142,21 @@ class FxdynMapInfoPacketTest {
 
     @Test
     fun `op212 首字段由当前压缩 SSD 块实时计算`() {
-        val block = FxdynMapInfo.buildBlock(FxdynMapInfo.plain)
+        // 实际下发的是本地化后的块（display 已换中文），校验戳必须对它算；
+        // 英文原表只留作历史基准（见 ssdStreamChecksum 的抓包旧值对照）。
+        val block = FxdynMapInfo.buildBlock(FxdynMapInfo.localizedPlain)
         assertEquals(1, block[5].toInt() and 0xFF)
         val expected = FxdynMapInfo.ssdStreamChecksum(block)
         assertEquals(expected, FxdynMapInfo.checksum, "实时值必须来自同一份默认压缩块")
         assertNotEquals(
-            FxdynMapInfo.ssdStreamChecksum(FxdynMapInfo.buildBlock(FxdynMapInfo.plain, compress = false)),
+            FxdynMapInfo.ssdStreamChecksum(FxdynMapInfo.buildBlock(FxdynMapInfo.localizedPlain, compress = false)),
             expected,
             "压缩流校验和与明文块不同，必须按实际下发的压缩流计算",
+        )
+        assertNotEquals(
+            FxdynMapInfo.ssdStreamChecksum(FxdynMapInfo.buildBlock(FxdynMapInfo.plain)),
+            expected,
+            "本地化后校验戳必须与英文原表不同，否则下发的还是英文",
         )
         assertNotEquals(0x36CEE587, expected, "表扩展后不应再发抓包旧值")
     }

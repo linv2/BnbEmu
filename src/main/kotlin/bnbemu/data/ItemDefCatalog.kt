@@ -115,7 +115,11 @@ object ItemDefCatalog {
                 targetCharId = 4,
             )
         }
-        return list
+        // 中文显示名：desc（显示名）按 PopTag 中文名换算，name（资源路径）不动；
+        // 顺序与 PopTag 一致——先做 2082 分类改写（cat 16 时 2082 显示为“蓝妹妹使用权”）。
+        return list.map {
+            it.copy(desc = LocalChineseNames.item(it.desc, it.name, it.category, it.itemId))
+        }
     }
 
     private val blobs = ConcurrentHashMap<Int, ByteArray>()

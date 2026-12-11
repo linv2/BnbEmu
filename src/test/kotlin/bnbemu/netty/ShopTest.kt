@@ -173,16 +173,19 @@ class ShopTest {
     fun testShopCatalogHashMatchesClientCache() {
         // 客户端 sub_78C590 读 fxstock.ini 后，经 sub_78C120 把 body+5（[0x01][rawSize][zlib]）
         // 交给 sub_78BB60 算 Adler-32 存进 COSmartStream+0x14；sub_670CBE 拿它跟 op 261 比。
-        // 下发值必须等于压缩块的戳；用未压缩块的 0x75D92163 会让客户端每次进频道都发 op 276。
+        // 下发值必须等于压缩块的戳；用未压缩块的戳会让客户端每次进频道都发 op 276。
+        // 商城名汉化后目录内容变了，戳也跟着变（英文原值 CATALOG_HASH=0xFF866FBC、
+        // PLAIN_HASH=0x75D92163）：客户端第一次会发现本地 fxstock.ini 的戳对不上，
+        // 发 op 276 重新拉取一次，之后就按新戳对齐，不再重复拉取。
         assertEquals(
-            0xFF866FBC.toInt(),
+            0xE2FC4AEB.toInt(),
             ShopCatalogData.CATALOG_HASH,
             "CATALOG_HASH 必须等于客户端读盘后的 COSmartStream+0x14"
         )
         assertEquals(
-            0x75D92163,
+            0x573A184A,
             ShopCatalogData.PLAIN_HASH,
-            "未压缩块戳仍是抓包 op 261 原值，仅作对照，不能再下发"
+            "未压缩块戳（汉化后，不再是抓包原值 0x75D92163），仅作对照，不能再下发"
         )
 
         val block = ShopCatalogData.CACHE_BLOCK

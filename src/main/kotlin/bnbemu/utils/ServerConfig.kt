@@ -21,7 +21,15 @@ const val locale = "EN"
 
 const val Ver = 18
 
-val ACP: Charset = Charset.forName("windows-1252")
+/**
+ * 全部字符串编解码用的单字节码表（聊天、昵称、密码、物品名、系统字串等都走它）。
+ *
+ * EN 离线客户端用 Windows CP_ACP，中文 Windows 上是 936（GBK）——PopTag 同款 fork
+ * 对 Region.EN 也是 `Charset.forName("MS936")`（注释明说 "offline EN client uses
+ * Windows CP_ACP, 936 on the local machine"）。此前 windows-1252 下中文发出去会变 `?`。
+ * GBK 与 ASCII 兼容（0x00–0x7F 逐字节相同），现有英文流程不受影响。
+ */
+val ACP: Charset = Charset.forName("MS936")
 
 val debugMode: Boolean
     get() = ServerConfig.current.debugMode

@@ -24,8 +24,8 @@ import org.tinylog.kotlin.Logger
  *   - E1(1)：觀測恆為 1，語義未定，伺服器僅跳過。
  *   - 文字欄**已套角色名令牌變換**（"asf" → `D6 08 3C`，與 op 72/81 同款 encodeName，
  *     見 packet/SessionList.kt 的 encodeName/decodeName）。解碼必須走 `DecodeTokenStr` →
- *     `decodeName`：**不能用 `DecodeStr`** —— 它先按 ACP 轉字串，windows-1252 對
- *     `0x81/0x8D/0x8F/0x90/0x9D` 是有損的，令牌會壞。
+ *     `decodeName`：**不能用 `DecodeStr`** —— 它先按 ACP 轉字串，令牌字節
+ *     （如 `0x81/0x8D/0x8F/0x90/0x9D`）按码表解码后就不是原来的字节了，令牌會壞。
  *
  * 客戶端不做本地回顯，需由服務端回傳 S→C 顯示封包（見 `packet/ChatMessage.kt`）：
  *   - `chatType == 0`（全體）→ 回傳 **S→C op 21** `ChatMessage`（`EncodeCipherStr("$senderName : $text") + Encode1(0)`）：
