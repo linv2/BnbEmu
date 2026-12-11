@@ -4,6 +4,7 @@ import bnbemu.netty.PKTHandler
 import bnbemu.packet.FirstInfoInit
 import bnbemu.packet.FirstInfoTail
 import bnbemu.packet.FirstSessionNotify
+import bnbemu.packet.CN_MULTI_SERVERS
 import bnbemu.packet.MultiServerInit
 import bnbemu.packet.MultiServerNotice
 import bnbemu.packet.CurseFilterTable
@@ -22,6 +23,8 @@ import bnbemu.utils.EN_TCP_PORT
 //   本 handler 收到时 opcode 已被消费，readableBytes english=20 / china=28。
 // - 首连握手按序等 193→2→67→61→1→51（config65），缺 op61 读到 op1 即判失败。
 // - op1 login 条目端口须为 china 端口 3848（banner Ver=63），english 3838。
+// - op1 服务器组须下发 6 组（区服选择窗硬编码读 6 条，mCnt=1 时 vector 越界崩溃），
+//   且包尾 flag2 后多一个 u8；english 保持抓包形态 mCnt=1、无尾字节。
 // china 判定：连入 3848 端口（NettyServer 置位）或 op0 载荷长度 >= 28。
 // server = C???Pool::OnFirstSession (原始名稱未知, opcode 對應見 opcode_recv.yaml)
 val AskFirstSession = PKTHandler { c ->
@@ -32,7 +35,11 @@ val AskFirstSession = PKTHandler { c ->
             FirstInfoInit(),
             FirstInfoTail(),
             MultiServerNotice(),
-            MultiServerInit(loginServers = loginServers(CN_TCP_PORT)),
+            MultiServerInit(
+                multiServers = CN_MULTI_SERVERS,
+                loginServers = loginServers(CN_TCP_PORT),
+                china = true,
+            ),
             CurseFilterTable(),
         )
     } else {

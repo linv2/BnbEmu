@@ -79,6 +79,15 @@ internal val EN_MULTI_SERVERS = listOf(
 )
 
 /**
+ * china 服务器组表（恒 6 组）：china 区服选择窗 CAMSLogin 创建时硬编码读 6 个
+ * 组条目填下拉框（0x4d969f），mCnt<6 时 vector 越界抛异常、进程崩溃
+ * （2026-12-11 REA + 真机，china-login-findings.md 续二）。name 为下拉显示文案。
+ */
+internal val CN_MULTI_SERVERS = (1..6).map {
+    MultiServerEntry(name = "Server $it", label = "Main Server")
+}
+
+/**
  * login 服务器表（3838）；IP 取 Config.yaml network.serverIp，默认回环地址。
  *
  * flag 是服务器组序号，客户端按 nation 算序号后只挑 flag 相等的条目（0x68f94a→0x6cafb8）：
@@ -105,6 +114,7 @@ fun MultiServerInit(
     multiServers: List<MultiServerEntry> = EN_MULTI_SERVERS,
     loginServers: List<LoginServerEntry> = EN_LOGIN_SERVERS,
     currentServer: Int = EN_CURRENT_SERVER,
+    china: Boolean = false,
 ) = PKT {
     // 块 = SSD 容器（[0x18][u32 块长][compress] + info 流）→ ssdEncode 上线上字节
     val block = ssdEncode(buildSsdBlock(multisvrInfoStream(multiServers, loginServers, currentServer)))
@@ -112,6 +122,9 @@ fun MultiServerInit(
     Encode4(block.size)
     EncodeBuffer(block)
     Encode1(0)
+    // china 握手（0x682b7c）在 op1 后再读一个 u8 存 +0xd14；缺失时越界读 0 不崩，
+    // 补 Encode1(0) 与官方形态对齐（字段用途未钉死，0 为当前实际生效值）
+    if (china) Encode1(0)
 }
 
 /**

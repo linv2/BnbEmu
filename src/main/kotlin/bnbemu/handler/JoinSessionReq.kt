@@ -63,7 +63,7 @@ val JoinSessionReq = PKTHandler { c ->
 
     // op 60 (ItemDef) 必须最先: 198 里的物品要靠它查定义表
     // 先按当前角色生成: 所有 cat=3 表情/动作模型名都在里面。不匹配也不会更改当前选中的角色类型
-    c send ItemDef(player?.bomber ?: 0)
+    c send ItemDef(player?.bomber ?: 0, china = c.isChinaClient)
 
     // 服务端认账的背包（商城购买 + 273 上报）必须并入 op 198 的清单里下发：
     //   客户端 CUserInventoryMan::ReadEquippedInventory (0x67601D) 会先清空两位玩家的

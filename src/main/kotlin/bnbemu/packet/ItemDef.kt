@@ -11,14 +11,15 @@ import bnbemu.netty.PKT
  * 表情/动作定义的模型名与 skinId)。传错不会更改当前选中的角色类型。
  * 主数据加载与查询已收口至 [ItemDefCatalog]。
  */
-fun ItemDef(bomber: Int = 0): PKT = PKT {
-    val blob = ItemDefCatalog.blobFor(bomber)
+fun ItemDef(bomber: Int = 0, china: Boolean = false): PKT = PKT {
+    val blob = ItemDefCatalog.blobFor(bomber, china)
     Encode4(blob.size)
     EncodeBuffer(blob)
 }
 
-fun ItemDef(items: List<ItemDefEntry>?) = PKT {
-    val blob = if (items == null) ItemDefCatalog.CACHED_BLOB else ItemDefCatalog.encode(items)
+fun ItemDef(items: List<ItemDefEntry>?, china: Boolean = false) = PKT {
+    val blob = if (items == null) ItemDefCatalog.blobFor(0, china)
+        else ItemDefCatalog.encode(items, china)
     Encode4(blob.size)
     EncodeBuffer(blob)
 }
