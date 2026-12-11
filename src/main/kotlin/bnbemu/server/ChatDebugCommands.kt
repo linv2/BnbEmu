@@ -109,6 +109,9 @@ object ChatDebugCommands {
     //   trap <slot>                -> op146 state=2「困住」；坐标自动取该槽位当前上报位置（op112）
     //   free <slot> [saverSlot]    -> op146 state=12「脱困」；state 3「被救」需要坐标，本命令不传，自动退回 12
     //   shield <slot>              -> op146 state=9「护盾」；被撞时客户端会自己破盾并报 op112 0xA0
+    //   detonate [slot]            -> 手动引爆该槽位最先放下的遥控水泡（op138 state=0）；
+    //                                 遥控泡的客户端触发包尚未确认，先用本命令调通服务端链路，
+    //                                 缺省槽位 = 自己，见 BattleSession.detonateRemoteBomb
     //   st   <state> <slot> [x y]  -> 广播任意 state 的 op146，用来试每个 state 的语义
     //   notice <text>              -> 广播 S→C op22「舞台顶部公告横幅」，10 秒自动消失
     //   char <id>                  -> 强制设置当前角色（bomber id 0..31）：服务端档案/房间槽位
@@ -155,6 +158,19 @@ object ChatDebugCommands {
             requireSeat(b, slot)
             b.setBomberState(slot, 9, -1, -1)
             reply("!shield: slot $slot state=9")
+        }
+
+        register("detonate", "[slot]", "manually detonate a pending remote bomb (op138 state=0)") {
+            val b = battleOrFail()
+            val slot = if (args.has(0)) {
+                args.int(0)
+            } else {
+                client.room?.slots?.indexOfFirst { it.humanClient === client } ?: -1
+            }
+            require(slot >= 0) { "usage: !detonate [slot] (no slot given and you are not seated)" }
+            requireSeat(b, slot)
+            require(b.detonateRemoteBomb(slot)) { "slot $slot has no pending remote bomb to detonate" }
+            reply("!detonate: slot $slot remote bomb detonated (op138 state=0)")
         }
 
         register("st", "<state> <slot> [x y]", "broadcast any op146 state (0..13)") {

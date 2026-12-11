@@ -1094,6 +1094,93 @@ class BattleSession(
 
     fun dartDetonationState(bombId: Int): DartDetonation? = dartDetonations[bombId]
 
+    // ---- 遥控水泡手动引爆 (C→S op 106 bombFlags & 0x40, ItemAttr action 28) ----
+    //
+    // 客户端触发方式（再按一次道具键）目前没有确凿证据：
+    //   · 道具表只钉死「放下」是 op 106/0x40（CA.exe 0x46649B），「再按一次发什么包」
+    //     在现有抓包 / 反编译笔记里没有记录。候选有三：
+    //     (a) 重发 op 106/0x40；(b) op 112 action=0x00 带 RemoteBomb itemType；
+    //     (c) op 108 本地早爆（delayMs=0，按 bombId 命中）。
+    //     其中 (b) 已排除——action=0x00 在每次用道具成功后都会发（含第一次放下），
+    //     按它引爆等于放下即炸；(c) 若客户端真这么发，现有的 onBombHit 已能接住。
+    //   · 因此这里只实现「挂起引信 + 服务端可引爆的内部接口」，不猜包硬编码触发；
+    //     引爆触发待真机抓包确认。调试命令 `!detonate [slot]` 可直接调通本接口验证整条链路。
+    //   · 遥控泡在客户端侧已由 op 139 激活（+192=1），引爆只需 op 138 state=0，
+    //     不用像发射泡 / 滑行泡那样先补 state=1。
+    //
+    // 互斥（与 onTick 到期引爆 / 飞镖 onBombHit / 发射泡落地激活）：
+    //   · 引爆时先用 removeBombByIdOrCell 把泡从仿真池移除：onTick 的 advanceBombs
+    //     找不到它；飞镖延时引爆的 pendingDart 目标不存在时安全跳过；落地激活排程
+    //     被取消，且 activateLaunchedBomb 用 findBombById 同样查不到已移除的泡。
+    //   · 多次触发只炸一次：第二次调用时池里已无该槽位的遥控泡，返回 false。
+    //   · 遗留：放下者阵亡 / 断线后无人能触发引爆，遥控泡滞留到对局结束（官方行为待验证，
+    //     候选：随阵亡引爆 / 移除）；对局结束 destroy() 会统一清理，不会跨局残留。
+
+    /** 该槽位是否还有未引爆的遥控水泡。 */
+    fun hasPendingRemoteBomb(slotId: Int): Boolean {
+        assertInEventLoop()
+        if (isDestroyed) return false
+        return pendingRemoteBomb(slotId) != null
+    }
+
+    /** 该槽位最先放下的遥控水泡（池内顺序即放下顺序），没有返回 null。 */
+    private fun pendingRemoteBomb(slotId: Int): SimBomb? {
+        for (i in 0 until sim.activeBombCount) {
+            val b = sim.activeBombAt(i)
+            if (b.active && b.isRemote && b.ownerSlotId == slotId && b.state != 0) return b
+        }
+        return null
+    }
+
+    /**
+     * 手动引爆该槽位最先放下的遥控水泡（一次一颗；多颗时下一次触发再炸下一颗）。
+     * 立即向全体广播 S→C op 138 SetBombState(bombId, state=0)，并走与 [onBombHit]
+     * 相同的仿真爆炸链路（连锁引爆、炸箱、爆道具）。
+     * @param broadcast false = 只改服务端状态，不广播不跑爆炸链路（单元测试用）。
+     * @return 是否真的引爆了一颗水泡；无待引爆遥控泡、已结算、已销毁时返回 false。
+     */
+    fun detonateRemoteBomb(slotId: Int, broadcast: Boolean = true): Boolean {
+        assertInEventLoop()
+        if (isDestroyed || phase != Phase.RUNNING || gameOverSent) return false
+        if (slotId !in slotStates.indices) return false
+        val bomb = pendingRemoteBomb(slotId) ?: return false
+        return detonateBombNow(bomb, "remote_manual", broadcast)
+    }
+
+    /**
+     * 立即引爆一颗水泡的通用路径：先从仿真池移除（防二次引爆），取消落地激活排程，
+     * 再广播 op 138 state=0 并跑仿真爆炸链路。[onBombHit] 的即时分支与本函数同构，
+     * 区别只是目标查找方式（按 id/格子 vs 按槽位的遥控泡）。
+     */
+    private fun detonateBombNow(bomb: SimBomb, reason: String, broadcast: Boolean): Boolean {
+        val removed = sim.removeBombByIdOrCell(bomb.id, bomb.gridRow, bomb.gridCol) ?: return false
+        val hadPendingActivation = launchedBombActivations.remove(removed.id)?.also { it.cancel(false) } != null
+        // 滑行中 / 未激活的泡在客户端处于 +192=0，须先补 state=1 再 state=0；
+        // 遥控泡已由 op 139 激活，通常走不到这条分支，这里只作防御。
+        val needsActivationBeforeDetonation = removed.isMoving || hadPendingActivation
+        if (broadcast) {
+            if (needsActivationBeforeDetonation) {
+                broadcast(SetBombState(removed.id, state = 1))
+            }
+            broadcast(SetBombState(removed.id, state = 0))
+            explodeBombWithAudit(
+                removed.id,
+                removed.ownerSlotId,
+                removed.gridRow,
+                removed.gridCol,
+                removed.power,
+                reason,
+            )
+        }
+        if (debugMode) {
+            Logger.debug(
+                "[BattleSession] $reason detonate bomb=${removed.id} owner=${removed.ownerSlotId} " +
+                    "grid=(${removed.gridRow},${removed.gridCol})"
+            )
+        }
+        return true
+    }
+
     // 角色死亡上报处理 (C→S op 154 action=5 -> CA.exe 0x0046DB1D CGOGameBomber::OnDie)
     //
     //   这条上报只对**真人玩家**成立 —— 0x46DB01 处先调 0x45FBD3,
@@ -1631,6 +1718,10 @@ class BattleSession(
             Logger.warn("[BattleSession] addBomb 失败: 无法分配有效 bombId")
             return -1
         }
+        // 遥控水泡 (C→S op 106 bombFlags & 0x40)：挂起自动引信，永不到期，只等手动引爆
+        // ([detonateRemoteBomb])。expireAt = Long.MAX_VALUE 让 advanceBombs 永远跳过它；
+        // 例外：落在钉子格时 addBombInternal 仍把 expireAt 改回 nowMs（与普通泡一致，落钉即爆）。
+        val expireAtOverrideMs = if (isRemote) Long.MAX_VALUE else now + fuseMs.coerceAtLeast(0L)
         val registered = sim.registerBomb(
             bombId = id,
             ownerSlotId = slotId,
@@ -1642,7 +1733,7 @@ class BattleSession(
             isMoving = isMoving,
             isRemote = isRemote,
             isSpecial = isSpecial,
-            expireAtOverrideMs = now + fuseMs.coerceAtLeast(0L),
+            expireAtOverrideMs = expireAtOverrideMs,
         )
         if (registered == null) {
             Logger.warn("[BattleSession] addBomb 失败: 仿真内核水泡池已满 (count=${sim.activeBombCount}) id=$id")

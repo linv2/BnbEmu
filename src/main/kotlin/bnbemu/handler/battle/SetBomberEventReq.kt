@@ -31,6 +31,7 @@ import org.tinylog.kotlin.Logger
 //
 // 服务端处理:
 //   1) 用落点格 (无扩展时退回发射格) 调用 BattleSession.addBomb 注册水泡 2.8s 倒计时;
+//      遥控泡 (bombFlags & 0x40) 挂起引信不自动炸，只等手动引爆，见 BattleSession.detonateRemoteBomb。
 //   2) 回显 S→C op 139 (SetBomberEvent)，原样带回 bombToken / bombFlags / 落点扩展及服务端分配的 bombId，
 //      客户端在 0x0054A3EA -> 0x0044BD9B 匹配 bombToken 后将 bombId 写入水泡对象 (+0x90) 并扣减待确认计数。
 //   3) ⚠️ 发射型水泡需要延时补一包 S→C op 138 SetBombState(bombId, state=1)「落地激活」:
@@ -82,6 +83,17 @@ val SetBomberEventReq = PKTHandler { c ->
     }
 
     val power = (bombFlags and 0x0F).coerceAtLeast(1)
+
+    // 诊断：该槽位已有未引爆的遥控泡时又发 op 106/0x40——这是「再按一次道具键」的
+    // 候选触发形态之一。当前不改变行为（仍按放下新泡处理），只记日志供真机抓包比对；
+    // 待确认触发方式后，再决定是否把重复 op 106 解释为引爆。见 BattleSession.detonateRemoteBomb。
+    if (isRemoteBomb && debugMode && battle.hasPendingRemoteBomb(slotId)) {
+        Logger.debug(
+            "[BattleAudit][op106] slot=$slotId 已有未引爆遥控泡又发 0x40 (token=$bombToken): " +
+                "暂按放下新泡处理，引爆触发待真机抓包确认"
+        )
+    }
+
     val bombId = if (isLaunchedBomb) {
         battle.addLaunchedBomb(
             slotId = slotId,

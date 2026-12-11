@@ -84,3 +84,94 @@ cd ~/workspace/BnbEmu && python3 tools/replay_test.py
 回放详情（最终一次，00:55 左右）：`[first] 5 包 ops=[193, 2, 67, 1, 51]`、`[login] 8 包 ops=[4, 11, 13, 12, 11, 13, 13, 13]`、`[enter] 43 包 CRC8 全部通过（含 274×2）`、`[connect] 1 包 ops=[7]`。`[practice]` 用例因仓库里没有 `tools/replay_practice_cs.bin` 文件而无法运行（此前就缺失，与本次改动无关）。
 
 环境插曲：00:42 左右发现 `/root/.m2/repository` 被清空（79 个 jar 全缺失），本地服务器无法启动；用 `~/workspace/resolve_cp.py` 从 Maven Central 重新下载依赖后恢复（79/79，0 缺失），编译与回放均恢复正常。`/root/.m2` 不持久，后续编译前需先检查 jar 是否还在。
+
+## 六、遥控水泡手动引爆（2026-12-11 早晨，本地 dev 新增提交）
+
+背景：道具 action 28（RemoteBomb）放泡走 C→S op 106，`bombFlags` 置 0x40 位（CA.exe 0x46649B），
+但服务端此前只认 0x20 发射位，0x40 也照常挂 2.8s 引信，遥控泡会自己提前炸（见第四节的道具表第 4 条原注）。
+
+### 改动（提交 `[battle] 遥控水泡手动引爆：0x40 挂起引信，手动触发引爆`）
+| 文件 | 改动 |
+|---|---|
+| `server/BattleSession.kt` | `addBomb` 对 `isRemote` 挂起引信（`expireAt = Long.MAX_VALUE`，`onTick` 永不到期）；新增 `hasPendingRemoteBomb(slotId)`、`detonateRemoteBomb(slotId, broadcast=true)`（先 `removeBombByIdOrCell` 从仿真池移除，再广播 S→C op 138 state=0 并跑仿真爆炸链路，与飞镖 `onBombHit` 即时分支同构）、`detonateBombNow`（通用立即引爆路径，含发射泡落地激活排程取消与 state=1 防御补发） |
+| `handler/battle/SetBomberEventReq.kt` | 注释更新（0x40 挂起语义）；槽位已有未引爆遥控泡时又发 op 106/0x40，只记 debug 日志供真机抓包比对，不改行为 |
+| `server/ChatDebugCommands.kt` | 新增调试命令 `!detonate [slot]`（缺省 = 自己），直接调通 `detonateRemoteBomb`，用于真机验证整条引爆链路 |
+| `src/test/kotlin/bnbemu/netty/RemoteBombTest.kt`（新） | 6 项：遥控泡 10 秒不自动炸、手动引爆只下一包 op138 state=0 且不二次引爆、引爆后 onTick 不重炸、普通泡 2.8s 照常到期、无遥控泡/只有普通泡/越界槽位时返回 false、op139 原样回显 bombFlags=0x41 |
+| `docs/agents-notes-battle.md` | 道具表第 4 条（action 28）更新为已实现 + 触发方式待确认 |
+
+### 手动引爆触发方式的证据结论
+- 已钉死：放下是 op 106/0x40（`0x46649B`，见道具表）。
+- **再按一次道具键发什么包，在现有资料里找不到确凿证据**。查过 `docs/agents-notes-battle.md` 全文、
+  `tools/rev_op*.py`、`handler/battle/` 全部 handler；`reference/CA.exe.c` 本地没有（`reference/` 目录不存在，
+  `tools/rev_ca.py` 指向的 `F:\Games\PopTag\CA.exe` 也不在 VM 里）。候选有三：
+  (a) 重发 op 106/0x40；(b) op 112 action=0x00 带 RemoteBomb itemType——**已排除**，
+  它在每次用道具成功后都会发（含第一次放下），按它引爆等于放下即炸；
+  (c) op 108 本地早爆（delayMs=0）——若客户端真这么发，现有的 `onBombHit` 已能接住。
+- 因此**没有猜包硬编码触发**，只实现「挂起引信 + 服务端可引爆的内部接口」+ `!detonate` 调试命令；
+  触发方式待真机抓包确认（放下遥控泡后按第二次道具键，看客户端发什么包）。
+
+### 验证结果
+- standalone kotlinc 编译 EXIT 0（`/root/.m2` 再次被清空后先跑 `resolve_cp.py` 恢复 79/79）。
+- 回放 `tools/replay_test.py`：first ✓（5 包）、login ✓（8 包）、enter ✓（43 包 CRC8 全过）、connect ✓（1 包）；
+  practice 用例仍因缺失 `tools/replay_practice_cs.bin` 无法运行（此前就缺失，与本次改动无关）。
+- **单元测试未能执行**（见下），不是测试代码问题：`RemoteBombTest` 6 项已写好并随主代码一起编译通过
+  （standalone kotlinc 主 + 测同模块编译 EXIT 0，internal 可见）。
+- `mvn test` 本地仍跑不了：Kotlin daemon 连不上 localhost registry（`cannot connect to registry: Connection reset`，
+  与 12-11 凌晨同一原因；`-Dkotlin.compiler.execution.strategy=in-process` 未生效）。
+
+### 遗留问题
+1. **单元测试执行被环境阻塞**：`resource/` 子模块是空目录，`MapCatalog.loadAll` 在 `resource/fx/Map` 找不到任何
+   `.bin` 就抛 `IllegalStateException`，任何要开局的测试都起不来。已验证基线：改动前就有的
+   `SetBomberEventTest#testPlainBombReplyStays24BytesAndNeedsNoActivation` 同样以同一错误失败，
+   是前置环境问题，与本次改动无关。补 `resource/` 数据需要克隆上游子模块仓库，本次未做（需另行确认）。
+   ⚠️ **同一点也会影响真机测试**：服务器 `~/bnb/resource/` 同样是空的，真实客户端一开局，
+   `BattleSession` 初始化调 `MapCatalog.of(mapId)` 就会抛错——双人联机测试前必须先解决服务器的 `resource/` 数据。
+2. 触发方式待真机抓包确认（见上）。
+3. 放下者阵亡 / 断线后无人能触发引爆，遥控泡滞留到对局结束（官方行为待验证，候选：随阵亡引爆 / 移除）。
+4. 钉子格例外：遥控泡落在钉子格时仍按现有规则落钉即爆（`addBombInternal` 的 pin override），挂起不生效。
+
+## 七、大厅期周期推送（2026-12-11 早晨，本地 dev 新增提交）
+
+> 对应缺口：第四节第 4 项“大厅期周期推送未实现”。未推远程、未部署。
+
+### 改动
+- 新增 `server/LobbyPeriodicPush.kt`：全局单一定时任务，跑在 Netty 单线程 worker EventLoop 上，每 30 秒对
+  `ClientSocket.lobbyClients()`（已绑定玩家档案且 stage == Lobby(11)）推一轮 5 个包：
+  op 81 名册（`liveLobbyRoster`）、op 72 用户列表（`liveSessionEntries`）、op 122 本机 Lucci
+  （`UserDynamicInfoValue(0, lucci)`）、op 87 房间列表全量（`LobbyRooms.roomList()` 实时快照）、op 86 空增量
+  （`RoomListUpdate()`，两个 0 计数，仅 4B 载荷的无变化心跳；真实增删改仍由 `LobbyRooms.publish/update/remove`
+  在事件发生时即时下发）。
+- `netty/NettyServer.kt`：`start()` 末尾启动推送任务，`shutdown()` 显式停止（workerGroup 优雅停机本身也会取消排程）。
+- 新测试 `src/test/kotlin/bnbemu/netty/LobbyPeriodicPushTest.kt`（7 项，见下）。
+
+### 推送节拍与依据
+- **30 秒是保守假设，不是实测值**。查过 `docs/agents-notes-lobby.md`、`AGENTS.md` 与 `cap/`（本机无抓包目录）：
+  文档只记录 op 81 在 login.pcap 出现过 4 次（sq=112/121/184/199，无时间戳）、换线期间夹有 3 个 op 86，
+  推不出秒数。30 秒的取舍：名册/房间列表靠进出事件即时更新已覆盖“立刻可见”，周期推送只是兜底刷新；
+  5 个小包的带宽可忽略，又不会让新进频道玩家等太久。真机抓包拿到真实间隔后改 `INTERVAL_SECONDS`。
+- op 87 沿用现有 `RoomList` 编码，未改 f1~f4/tail 字段语义（其对应关系仍未钉死，见 lobby 笔记）。
+- 只发大厅期连接：进房（12）/对局（13）/商城（14）自动排除；登录连线（选频道界面那条）因尚未绑定 playerId
+  也被排除——客户端随即关闭该连线换线，无需向它推名册。单全局任务、无每连接状态，断线后无残留任务可泄漏；
+  停机时显式取消。
+
+### 验证结果
+- standalone kotlinc 主代码编译 EXIT 0（`/root/.m2` 再次被清空后先跑 `resolve_cp.py` 恢复 79/79）。
+- 新单测 7 项全部通过（用 junit-platform-console-standalone 1.10.0 在本地执行，因 cp.txt 不含 JUnit 依赖，
+  另下载到 `~/workspace/test-deps/`；`mvn test` 本地仍因 Kotlin daemon 连不上 localhost 而无法使用，
+  未反复重试）：一轮 5 包顺序 [81, 72, 122, 87, 86]、名册/Lucci/空 op 86 内容解码核对、房间期排除与回大厅恢复、
+  新玩家加入后下一轮名册与用户列表立即包含他、断线连接跳过、start 幂等与 stop 取消。
+  注：中途修过两处测试问题——名册顺序断言改为集合断言（`activeSockets` 是 `ConcurrentHashMap` 迭代，顺序不定）；
+  stop 后队列断言需 `setRemoveOnCancelPolicy(true)`（JDK 默认 cancel 后任务仍留队列至延迟到期才移除）。
+- 回放 `tools/replay_test.py`：first ✓（5 包）、login ✓（8 包）、enter ✓（43 包 CRC8 全过）、connect ✓（1 包）；
+  practice 用例仍因缺失 `tools/replay_practice_cs.bin` 无法运行（此前就缺失，与本次改动无关）。
+- **端到端验证 ✓**：本地起服后用 enter 回放保持连接 40 秒，收到一轮 [81, 72, 122, 87, 86]（每轮 122B），
+  顺序与内容无误。排查插曲：初版验证脚本把 `later` 单独交给 `dec_s2c` 解码——它只能从 seq=43 起解连续流，
+  续流 seq（172 起）对不上会解出 0 包；改成握手+后续拼起来一次解码后通过。服务端本身从一开始就是通的
+  （日志里每 30 秒准时出现 5 个包的编码记录），是验证脚本的解码用法错了。
+
+### 遗留问题
+1. 推送间隔 30 秒是假设值，待真机抓包复核后调整。
+2. 第六节遗留第 1 项已解决：`resource/` 数据已于 07:09 从上游 `krrr/BnbEmuResource` sparse checkout 获取
+   （752 个文件，本地 `~/workspace/BnbEmu/resource/fx/` 与服务器 `~/bnb/resource/` 均已同步），
+   需要开局的测试现在应能跑；本次新测试不依赖开局，未覆盖该路径。
+3. 本次未推远程、未部署到服务器；部署时随 dev 一起走即可（无配置项变更，无需改服务器 Config）。

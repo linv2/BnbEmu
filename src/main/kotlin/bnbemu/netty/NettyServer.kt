@@ -15,6 +15,7 @@ import io.netty.channel.socket.nio.NioDatagramChannel
 import io.netty.channel.socket.nio.NioServerSocketChannel
 import bnbemu.codec.CRC8
 import bnbemu.packet.ConnEstablished
+import bnbemu.server.LobbyPeriodicPush
 import bnbemu.server.Room
 import bnbemu.service.PlayerService
 import bnbemu.utils.debugMode
@@ -46,6 +47,8 @@ object NettyServer {
         }
         // EN 破解客戶端的登入前置: passport(nmco_session) 換票據, 之後才連 3838
         PassportServer.start()
+        // 大厅期周期推送 op 81/72/122/87/86（LobbyPeriodicPush，跑在 worker EventLoop 上）
+        LobbyPeriodicPush.start()
     }
 
     private fun startTcpServers() {
@@ -110,6 +113,8 @@ object NettyServer {
     /** 优雅停机：将房间清理归位到对应 EventLoop、关闭监听端口、停止 Netty 线程组并刷新关闭存档仓储。 */
     fun shutdown() {
         if (!shutdownOnce.compareAndSet(false, true)) return
+        runCatching { LobbyPeriodicPush.stop() }
+            .onFailure { println("[NettyServer] 停止大厅周期推送失败: ${it.message}") }
         runCatching {
             if (!workerGroup.isShuttingDown) {
                 workerGroup.next().submit { Room.leave() }.syncUninterruptibly()

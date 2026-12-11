@@ -170,8 +170,17 @@
     3. **action 27 电钻**（`Drill`）→ C→S op 124。✅ 本条。
     4. **action 28 遥控水泡**（`RemoteBomb` / `RemoteBombG`）→ `0x46649B` 走 `CGameMsgCache::0x005391AB` 队列发
        **C→S op 106**，第 9 参数传 1 → `0x00539A4B` 把它写进 `bombFlags` 的 **0x40** 位
-       （队列项 +28 = 0x40 / +24 = 0x80 / +32 = 0x20 即发射泡扩展）。⚠️ 服务端 `SetBomberEventReq`
-       只认 0x20，0x40 也照常挂 2.8s 引信 → **遥控泡会自己提前炸**，要做到"手动引爆"必须按 flag 挂起倒计时。
+       （队列项 +28 = 0x40 / +24 = 0x80 / +32 = 0x20 即发射泡扩展）。
+       ✅ **已实现（2026-12-11）**：`BattleSession.addBomb` 对 `isRemote` 挂起引信
+       （`expireAt = Long.MAX_VALUE`，`onTick` 永不到期）；`BattleSession.detonateRemoteBomb(slotId)`
+       手动引爆——先 `removeBombByIdOrCell` 从仿真池移除（与 onTick 到期、飞镖延时引爆、
+       发射泡落地激活互斥，不二次引爆），再广播 S→C op 138 state=0 并跑仿真爆炸链路；
+       调试命令 `!detonate [slot]`（默认自己）可直接调通；回归测试 `RemoteBombTest.kt` 6 项。
+       ⚠️ **客户端触发方式（再按一次道具键发什么包）仍无确凿证据**：候选 (a) 重发 op 106/0x40、
+       (b) op 112 action=0x00 带 RemoteBomb itemType（已排除：每次用道具成功后都会发，
+       按它引爆等于放下即炸）、(c) op 108 本地早爆 delayMs=0（若真这么发，现有 onBombHit 已能接住）。
+       故不猜包硬编码触发，待真机抓包确认；重复 op 106/0x40 到来时服务端只记 debug 日志供比对。
+       遗留：放下者阵亡 / 断线后无人能触发引爆，遥控泡滞留到对局结束（官方行为待验证）。
     5. 另外每条道具**用成功后**都会补一包 C→S op 112 `action=0x00`（`0x00461479` 尾部：
        `E1(slot) E2(x) E2(y) E1(用掉数量) E1(itemId) E1(剩余) [E4(bagItemSeq)]`）—— 这是"背包/快捷栏扣减"的唯一上报点；其中 `action 23/46`（自救针）已映射至 `BattleSession.onHumanSelfNeedle(slotId)`（受困时清状态并广播 `op 146 state=12`）。
     6. **action 45 情侣针**（`ItemCpNiddle`）→ `0x46271B` 发 **C→S op 112 `action=0xB0`**
