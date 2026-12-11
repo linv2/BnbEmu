@@ -32,6 +32,8 @@ import org.tinylog.kotlin.Logger
 // 服务端处理:
 //   1) 用落点格 (无扩展时退回发射格) 调用 BattleSession.addBomb 注册水泡 2.8s 倒计时;
 //      遥控泡 (bombFlags & 0x40) 挂起引信不自动炸，只等手动引爆，见 BattleSession.detonateRemoteBomb。
+//      重复 op 106/0x40（该槽已有未引爆遥控泡）即手动引爆信号：调 detonateRemoteBomb，
+//      不放新泡、不回 op 139（REA 反编译确认客户端第二次按键就是重发 op 106/0x40，无专用引爆包）。
 //   2) 回显 S→C op 139 (SetBomberEvent)，原样带回 bombToken / bombFlags / 落点扩展及服务端分配的 bombId，
 //      客户端在 0x0054A3EA -> 0x0044BD9B 匹配 bombToken 后将 bombId 写入水泡对象 (+0x90) 并扣减待确认计数。
 //   3) ⚠️ 发射型水泡需要延时补一包 S→C op 138 SetBombState(bombId, state=1)「落地激活」:
@@ -84,14 +86,24 @@ val SetBomberEventReq = PKTHandler { c ->
 
     val power = (bombFlags and 0x0F).coerceAtLeast(1)
 
-    // 诊断：该槽位已有未引爆的遥控泡时又发 op 106/0x40——这是「再按一次道具键」的
-    // 候选触发形态之一。当前不改变行为（仍按放下新泡处理），只记日志供真机抓包比对；
-    // 待确认触发方式后，再决定是否把重复 op 106 解释为引爆。见 BattleSession.detonateRemoteBomb。
-    if (isRemoteBomb && debugMode && battle.hasPendingRemoteBomb(slotId)) {
-        Logger.debug(
-            "[BattleAudit][op106] slot=$slotId 已有未引爆遥控泡又发 0x40 (token=$bombToken): " +
-                "暂按放下新泡处理，引爆触发待真机抓包确认"
-        )
+    // 已确认（REA 7.1.0 + Ghidra 12.2 反编译 CA.exe，见 ~/workspace/rea/remote-bomb-findings.md）：
+    // 客户端第二次按道具键没有专用引爆包 —— 道具键入口 0x461479 → 分发器 0x65E4E3
+    // case 28 (RemoteBomb) → 0x46649B，原样重发 op 106/0x40（bombToken 递增），不发别的包，
+    // 本地也不引爆（本地引爆 sub_565E9F 的调用方全在 update/hit/op138 路径，不在道具路径）。
+    // 所以服务端以自身状态区分：该槽已有未引爆遥控泡 → 这次 op 106/0x40 就是引爆信号，
+    // 调 detonateRemoteBomb（广播 op 138 state=0 + 爆炸链路），不再放新泡、不回 op 139。
+    // 规则：每槽同一时间最多一颗待引爆遥控泡；多颗时一次触发只炸最早的一颗。
+    // 待真机验证：第二次按键客户端本地也会分配一个待确认泡对象，若服务端不回 op 139，
+    // 该对象的待确认计数是否残留、是否影响后续放泡容量（0x539F05 的 array[x] < limit）。
+    if (isRemoteBomb && battle.hasPendingRemoteBomb(slotId)) {
+        val detonated = battle.detonateRemoteBomb(slotId)
+        if (debugMode) {
+            Logger.debug(
+                "[BattleAudit][op106->detonate] slot=$slotId 重复 0x40 (token=$bombToken) " +
+                    "解释为手动引爆 detonated=$detonated"
+            )
+        }
+        return@PKTHandler
     }
 
     val bombId = if (isLaunchedBomb) {

@@ -94,21 +94,37 @@ cd ~/workspace/BnbEmu && python3 tools/replay_test.py
 | 文件 | 改动 |
 |---|---|
 | `server/BattleSession.kt` | `addBomb` 对 `isRemote` 挂起引信（`expireAt = Long.MAX_VALUE`，`onTick` 永不到期）；新增 `hasPendingRemoteBomb(slotId)`、`detonateRemoteBomb(slotId, broadcast=true)`（先 `removeBombByIdOrCell` 从仿真池移除，再广播 S→C op 138 state=0 并跑仿真爆炸链路，与飞镖 `onBombHit` 即时分支同构）、`detonateBombNow`（通用立即引爆路径，含发射泡落地激活排程取消与 state=1 防御补发） |
-| `handler/battle/SetBomberEventReq.kt` | 注释更新（0x40 挂起语义）；槽位已有未引爆遥控泡时又发 op 106/0x40，只记 debug 日志供真机抓包比对，不改行为 |
+| `handler/battle/SetBomberEventReq.kt` | 注释更新（0x40 挂起语义）；槽位已有未引爆遥控泡时又发 op 106/0x40，**解释为手动引爆**：调 `detonateRemoteBomb`，不放新泡、不回 op 139（触发方式已由 REA 反编译确认，见下） |
 | `server/ChatDebugCommands.kt` | 新增调试命令 `!detonate [slot]`（缺省 = 自己），直接调通 `detonateRemoteBomb`，用于真机验证整条引爆链路 |
 | `src/test/kotlin/bnbemu/netty/RemoteBombTest.kt`（新） | 6 项：遥控泡 10 秒不自动炸、手动引爆只下一包 op138 state=0 且不二次引爆、引爆后 onTick 不重炸、普通泡 2.8s 照常到期、无遥控泡/只有普通泡/越界槽位时返回 false、op139 原样回显 bombFlags=0x41 |
 | `docs/agents-notes-battle.md` | 道具表第 4 条（action 28）更新为已实现 + 触发方式待确认 |
 
-### 手动引爆触发方式的证据结论
+### 手动引爆触发方式的证据结论（2026-12-11 上午，REA 反编译确认）
 - 已钉死：放下是 op 106/0x40（`0x46649B`，见道具表）。
-- **再按一次道具键发什么包，在现有资料里找不到确凿证据**。查过 `docs/agents-notes-battle.md` 全文、
-  `tools/rev_op*.py`、`handler/battle/` 全部 handler；`reference/CA.exe.c` 本地没有（`reference/` 目录不存在，
-  `tools/rev_ca.py` 指向的 `F:\Games\PopTag\CA.exe` 也不在 VM 里）。候选有三：
-  (a) 重发 op 106/0x40；(b) op 112 action=0x00 带 RemoteBomb itemType——**已排除**，
-  它在每次用道具成功后都会发（含第一次放下），按它引爆等于放下即炸；
-  (c) op 108 本地早爆（delayMs=0）——若客户端真这么发，现有的 `onBombHit` 已能接住。
-- 因此**没有猜包硬编码触发**，只实现「挂起引信 + 服务端可引爆的内部接口」+ `!detonate` 调试命令；
-  触发方式待真机抓包确认（放下遥控泡后按第二次道具键，看客户端发什么包）。
+- **第二次按道具键就是重发 op 106/0x40，无专用引爆包**。REA 7.1.0 + Ghidra 12.2 反编译
+  CA.exe（EN v18，证据：`~/workspace/rea/remote-bomb-findings.md` 及 `evidence-*.json`）：
+  道具键入口 `0x461479` → 分发器 `0x65E4E3` case 28 (RemoteBomb) → `0x46649B`，
+  原样重发 op 106/0x40（bombToken 递增）；其守卫（格空检查 `0x56133d`、容量检查 `0x539f05`、
+  状态门 `0x532c3f/0x55ca9c`）不检查已有未引爆遥控泡。op 106 组包 `0x539A4B` 与服务端
+  `SetBomberEventReq` 的载荷解析逐字节对得上。本地引爆 `sub_565E9F` 的调用方全在
+  update/hit/op138 路径，不在道具路径——客户端本地不引爆，引爆由服务端 op 138 state=0 驱动。
+- 候选排除：(b) op 112 action=0x00 带 RemoteBomb itemType——每次用道具成功后都会发，
+  只是消费上报，不是引爆信号；(c) op 108 本地早爆——只在 update/hit 路径出现，不在道具路径；
+  (d) “什么都不发”——只在守卫拦住时成立（格被占 / 容量满 / 状态门）。
+- 因此服务端以自身状态区分：**槽位已有未引爆遥控泡时收到 op 106/0x40 = 引爆**，否则 = 放下。
+  每槽同一时间最多一颗待引爆遥控泡；多颗时一次触发只炸最早的一颗。`!detonate` 调试命令保留，
+  作为不依赖客户端的备用触发。
+- 注意：`SendPacket`（`0x6CDD48`）限流 200ms 一发，200ms 内快速双击第二发可能被客户端丢掉，
+  真机测试按道具键两次之间要间隔 200ms 以上。
+- 待确认计数问题已由 REA 静态分析回答（2026-12-11 ~11:05，证据见
+  `~/workspace/rea/remote-bomb-findings.md` 跟进一节）：**预计不漏计数**。按键路径
+  （`0x461479`/`0x46649B`）根本不分配本地泡对象——`CBombBag::AllocBomb`
+  （`0x44C056`）全客户端唯一的代码调用方是 `0x45E848`，而 `0x45E848` 只能从分发表
+  进入（即服务端 op 139 回包时才创建泡对象）；第二次按键只发 op 106，不回 op 139
+  就不会产生第二个待确认对象。第一颗待引爆的泡由服务端 op 138 state=0 清理：
+  客户端 `0x534B18` 按 bombId 找到该泡调本地引爆 `0x565E9F`，后者把泡从追踪链表
+  移除（与正常引信到期同一路径）。真机时仍做一次“放下 → 引爆 → 再放”当 sanity check，
+  静态证据预测容量不会衰减。
 
 ### 验证结果
 - standalone kotlinc 编译 EXIT 0（`/root/.m2` 再次被清空后先跑 `resolve_cp.py` 恢复 79/79）。
@@ -126,7 +142,9 @@ cd ~/workspace/BnbEmu && python3 tools/replay_test.py
    是前置环境问题，与本次改动无关。补 `resource/` 数据需要克隆上游子模块仓库，本次未做（需另行确认）。
    ⚠️ **同一点也会影响真机测试**：服务器 `~/bnb/resource/` 同样是空的，真实客户端一开局，
    `BattleSession` 初始化调 `MapCatalog.of(mapId)` 就会抛错——双人联机测试前必须先解决服务器的 `resource/` 数据。
-2. 触发方式待真机抓包确认（见上）。
+2. 触发方式已由 REA 反编译确认（见上），待真机验证两点：(a) 第二次按键后服务端是否下发 op 138 state=0
+   且客户端水泡爆炸；(b) 不回 op 139 时客户端待确认计数是否残留、是否影响后续放泡容量。
+   另注意 200ms 发包限流，双击间隔要大于 200ms。
 3. 放下者阵亡 / 断线后无人能触发引爆，遥控泡滞留到对局结束（官方行为待验证，候选：随阵亡引爆 / 移除）。
 4. 钉子格例外：遥控泡落在钉子格时仍按现有规则落钉即爆（`addBombInternal` 的 pin override），挂起不生效。
 
