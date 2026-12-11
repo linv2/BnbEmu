@@ -49,7 +49,7 @@ val StageInitReq = PKTHandler { c ->
             session = session,
             users = listOf(MyPageUser(slotIndex = 0, userId = player.userId, session = session)),
         ),
-        ItemDef(bomber),
+        ItemDef(bomber, china = c.isChinaClient),
         UserMarketItemList(), UserMarketMyItemList(),
     )
 }

@@ -49,18 +49,17 @@ class MultiServerInitTest {
     }
 
     @Test
-    fun `默认下发只把 info 流的 IPv4 换成本机配置`() {
+    fun `默认下发覆盖全部服务器组序号`() {
         val actual = encode(MultiServerInit())
-        assertEquals(52, actual.size, "块长不随 IP 变化")
-        // 除 info 流偏移 32..35 的 IPv4 外，其余字段必须与抓包完全一致（按明文比，编码偏移随 IP 漂移）
+        // 7 条 login 后 info 流变长、SSD 块走压缩分支，包体长度不再固定，只断言解码内容
         val cap = decode(CAPTURE_BODY)
         val mine = decode(actual)
         assertEquals(cap.servers, mine.servers, "服务器组条目与抓包一致")
         assertEquals(cap.currentServer, mine.currentServer)
-        assertEquals(cap.logins.single().port, mine.logins.single().port)
-        assertEquals(cap.logins.single().flag, mine.logins.single().flag)
+        assertEquals((0..6).toList(), mine.logins.map { it.flag }, "flag 0..6 全覆盖")
+        assertEquals(List(7) { 3838 }, mine.logins.map { it.port })
         // 默认地址是配置项（切局域网时要改），这里只校验它确实按 EN_LOGIN_SERVERS 落地
-        assertEquals(EN_LOGIN_SERVERS.single().ip, mine.logins.single().ip)
+        assertEquals(EN_LOGIN_SERVERS.map { it.ip }, mine.logins.map { it.ip })
     }
 
     @Test
@@ -70,8 +69,8 @@ class MultiServerInitTest {
         assertEquals("PopTag", parsed.servers[0].name, "strName 在登录界面下拉框显示")
         assertEquals("Main Server", parsed.servers[0].label, "strIp 栏是显示文案，不是 IP")
         assertEquals(0, parsed.servers[0].param)
-        assertEquals(1, parsed.logins.size, "lCnt = u16 LE")
-        assertEquals(EN_LOGIN_SERVERS.single().ip, parsed.logins[0].ip)
+        assertEquals(7, parsed.logins.size, "lCnt = u16 LE，flag 0..6")
+        assertEquals(EN_LOGIN_SERVERS[0].ip, parsed.logins[0].ip)
         assertEquals(3838, parsed.logins[0].port)
         assertEquals(0, parsed.logins[0].flag)
         assertEquals(0, parsed.currentServer)
@@ -143,13 +142,25 @@ class MultiServerInitTest {
         return Parsed(servers, logins, plain[q].toInt() and 0xFF)
     }
 
-    /** SSD 容器 → 明文：`[0x18][u32 LE payloadLen][compress]...`（compress=0 分支，本包恒未压缩） */
+    /** SSD 容器 → 明文：`[0x18][u32 LE payloadLen][compress]...`（compress=1 时 zlib 解压） */
     private fun unBlock(block: ByteArray): ByteArray {
         assertEquals(0x18.toByte(), block[0], "SSD 块头恒 0x18")
         val payloadLen = le32(block, 1)
         assertEquals(block.size.toLong(), payloadLen + 5L, "块长字段 = len - 5")
-        assertEquals(0x00.toByte(), block[5], "info 流压不小 → compress=0")
-        return block.copyOfRange(6, block.size)
+        return when (block[5]) {
+            0x00.toByte() -> block.copyOfRange(6, block.size)
+            0x01.toByte() -> {
+                val plainLen = le32(block, 6)
+                val inflater = java.util.zip.Inflater()
+                inflater.setInput(block, 10, block.size - 10)
+                val out = ByteArray(plainLen)
+                val n = inflater.inflate(out)
+                inflater.end()
+                assertEquals(plainLen, n, "zlib 解压长度与块头一致")
+                out
+            }
+            else -> throw AssertionError("compress 标志只应为 0/1，实际 ${block[5]}")
+        }
     }
 
     /** 0x75DAF0 逆变换：4B 组 BE 读 ^0x96CA5395 按 LE 写，余 2B BE 读 ^0xA569，余 1B ^0x5A */

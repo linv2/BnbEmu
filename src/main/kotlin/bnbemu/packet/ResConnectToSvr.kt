@@ -13,7 +13,14 @@ import bnbemu.utils.ServerConfig
 // server = CLoginPool::OnCenterResConnectToSvr
 
 
-fun ResConnectToSvr(success: Boolean, channelId: Int, idx: Int, serverIp: String = ServerConfig.current.network.serverIp) = PKT {
+fun ResConnectToSvr(
+    success: Boolean,
+    channelId: Int,
+    idx: Int,
+    serverIp: String = ServerConfig.current.network.serverIp,
+    // 进频道连接端口：english 3838 / nation=china 3848（banner 版本不同，见 ServerConfig.CN_VER）
+    port: Int = 3838,
+) = PKT {
     Encode1(if (success)  1 else 0)
     if (!success) {  // 让客户端弹框进入频道失败
         return@PKT
@@ -27,6 +34,6 @@ fun ResConnectToSvr(success: Boolean, channelId: Int, idx: Int, serverIp: String
     Encode1(channelId)
     Encode4(idx)
     Encode4(serverIpBin)
-    // EN 單埠拓撲: 進頻道連線同樣走 3838 (真實抓包回應 E2(3838))
-    Encode2(3838)
+    // EN 進頻道連線走 3838 (真實抓包回應 E2(3838))；china 走 3848
+    Encode2(port)
 }

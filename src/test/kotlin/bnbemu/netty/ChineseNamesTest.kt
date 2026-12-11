@@ -78,11 +78,14 @@ class ChineseNamesTest {
     }
 
     @Test
-    fun `csysstr 激战台词 44 条暂留英文`() {
+    fun `csysstr 激战台词 44 条全有中文译文`() {
         val ai = CsysStr.entries.filter { it.key.startsWith("AIBattleSay_") }
         assertEquals(44, ai.size)
-        assertTrue(ai.all { e -> e.value.all { it.code < 0x80 } }, "激战台词暂留英文")
-        assertEquals(82, CsysStr.entries.size, "38 条中文 + 44 条台词")
+        assertTrue(ai.all { e -> e.value.any { it.code > 0x7F } }, "激战台词应已换成中文")
+        assertEquals(82, CsysStr.entries.size, "38 条抓包 + 44 条台词")
+        val byKey = CsysStr.entries.associateBy { it.key }
+        assertEquals("哟！开始吧！", byKey.getValue("AIBattleSay_Prepare_0_0").value)
+        assertEquals("耶！没人能打败歪仔！", byKey.getValue("AIBattleSay_AIWin_0_0").value)
     }
 
     // ------------------------------------------------------------------

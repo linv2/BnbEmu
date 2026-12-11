@@ -33,7 +33,7 @@ data class ItemDefEntry(
     val flags: Int = 0,
     val status: Int = 1,
 ) {
-    fun encode(out: ByteArrayOutputStream) {
+    fun encode(out: ByteArrayOutputStream, chinaExtra: Boolean = false) {
         out.u32le(itemId)
         out.u8(category)
         val nameBytes = name.toByteArray(ACP)
@@ -47,6 +47,9 @@ data class ItemDefEntry(
         out.write(descBytes)
         out.u16le(flags)
         out.u8(status)
+        // china（config7）条目解析末尾多读一个 u8 存 +0xa8（0x676cfa）；
+        // 不补则从第二条起整体错位。+0xa8==1 有特殊过滤语义，填 0 安全。
+        if (chinaExtra) out.u8(0)
     }
 
     companion object {
@@ -179,16 +182,17 @@ object ItemDefCatalog {
         return items
     }
 
-    fun buildBlock(items: List<ItemDefEntry>, compress: Boolean = true): ByteArray {
+    fun buildBlock(items: List<ItemDefEntry>, compress: Boolean = true, china: Boolean = false): ByteArray {
         val out = ByteArrayOutputStream()
         out.u16le(items.size)
         for (item in items) {
-            item.encode(out)
+            item.encode(out, chinaExtra = china)
         }
         return buildSsdBlock(out.toByteArray(), compress)
     }
 
-    fun encode(items: List<ItemDefEntry>): ByteArray = ssdEncode(buildBlock(items))
+    fun encode(items: List<ItemDefEntry>, china: Boolean = false): ByteArray =
+        ssdEncode(buildBlock(items, china = china))
 
     private val BASE_ITEMS: List<ItemDefEntry> by lazy { loadBaseItems() }
 
@@ -220,9 +224,11 @@ object ItemDefCatalog {
         }
     }
 
-    private val blobs = ConcurrentHashMap<Int, ByteArray>()
+    // 预编码缓存按 (bomber, china) 分两份：china 条目每条多一个 u8，english 不变
+    private val blobs = ConcurrentHashMap<Pair<Int, Boolean>, ByteArray>()
 
-    fun blobFor(bomber: Int): ByteArray = blobs.computeIfAbsent(bomber) { encode(itemsFor(it)) }
+    fun blobFor(bomber: Int, china: Boolean = false): ByteArray =
+        blobs.computeIfAbsent(bomber to china) { encode(itemsFor(it.first), china = it.second) }
 
     val DEFAULT_ITEMS: List<ItemDefEntry> by lazy { itemsFor(0) }
 

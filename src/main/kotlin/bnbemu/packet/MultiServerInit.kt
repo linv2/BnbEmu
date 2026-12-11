@@ -66,8 +66,9 @@ data class LoginServerEntry(
     /** 端口，抓包 3838（0x0EFE） */
     val port: Int = 3838,
     /**
-     * nFlag：抓包 0。客户端 sub_6CAFB8 (:621165) 用 `i[8] == a2` 把该字段与传入的服务器序号
-     * 比对后筛选出候选登录服务器，语义未钉死，保持抓包值即可。
+     * nFlag：服务器组序号。客户端按 nation 算序号（english 恒 0；china = 注册表
+     * LastMultiServerSN + 1，缺失时 2，范围 1..6），只挑 flag 相等的条目连接
+     * （0x683aae 算序号、0x6cafb8 筛选，2026-12-11 REA + 真机证实）。
      */
     val flag: Int = 0,
 )
@@ -77,10 +78,33 @@ internal val EN_MULTI_SERVERS = listOf(
     MultiServerEntry(name = "PopTag", label = "Main Server"),
 )
 
-/** 抓包 login 服务器表（一条 3838）；IP 取 Config.yaml network.serverIp，默认回环地址 */
-internal val EN_LOGIN_SERVERS = listOf(
-    LoginServerEntry(ip = ServerConfig.current.network.serverIp, port = 3838, flag = 0),
-)
+/**
+ * china 服务器组表（恒 6 组）：china 区服选择窗 CAMSLogin 创建时硬编码读 6 个
+ * 组条目填下拉框（0x4d969f），mCnt<6 时 vector 越界抛异常、进程崩溃
+ * （2026-12-11 REA + 真机，china-login-findings.md 续二）。name 为下拉显示文案。
+ */
+internal val CN_MULTI_SERVERS = (1..6).map {
+    MultiServerEntry(name = "Server $it", label = "Main Server")
+}
+
+/**
+ * login 服务器表（3838）；IP 取 Config.yaml network.serverIp，默认回环地址。
+ *
+ * flag 是服务器组序号，客户端按 nation 算序号后只挑 flag 相等的条目（0x68f94a→0x6cafb8）：
+ * english 序号恒 0；china 序号 = 注册表 LastMultiServerSN + 1（缺失时 2，范围 1..6）。
+ * 只下发 flag=0 时 china 客户端筛选为空、连接前就报 ErrCannotLogin（2026-12-11 真机证实）。
+ * 故同一 IP/端口下发 flag 0..6 共 7 条全覆盖；筛选只取相等者，登录条目不在 UI 显示。
+ */
+internal val EN_LOGIN_SERVERS = loginServers()
+
+/**
+ * login 条目表：flag 0..6 全覆盖，端口按客户端类型
+ * （english 3838 / nation=china 3848，china 端口 banner Ver=63）。
+ * IP 取 Config.yaml network.serverIp。
+ */
+internal fun loginServers(port: Int = 3838): List<LoginServerEntry> = (0..6).map { flag ->
+    LoginServerEntry(ip = ServerConfig.current.network.serverIp, port = port, flag = flag)
+}
 
 /** info 流末字节：当前服务器序号（抓包 0） */
 internal const val EN_CURRENT_SERVER = 0
@@ -90,6 +114,7 @@ fun MultiServerInit(
     multiServers: List<MultiServerEntry> = EN_MULTI_SERVERS,
     loginServers: List<LoginServerEntry> = EN_LOGIN_SERVERS,
     currentServer: Int = EN_CURRENT_SERVER,
+    china: Boolean = false,
 ) = PKT {
     // 块 = SSD 容器（[0x18][u32 块长][compress] + info 流）→ ssdEncode 上线上字节
     val block = ssdEncode(buildSsdBlock(multisvrInfoStream(multiServers, loginServers, currentServer)))
@@ -97,6 +122,9 @@ fun MultiServerInit(
     Encode4(block.size)
     EncodeBuffer(block)
     Encode1(0)
+    // china 握手（0x682b7c）在 op1 后再读一个 u8 存 +0xd14；缺失时越界读 0 不崩，
+    // 补 Encode1(0) 与官方形态对齐（字段用途未钉死，0 为当前实际生效值）
+    if (china) Encode1(0)
 }
 
 /**

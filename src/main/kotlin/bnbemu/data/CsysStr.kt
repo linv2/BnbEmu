@@ -177,15 +177,16 @@ internal val AI_BATTLE_SAY: List<SysStrEntry> = listOf(
     SysStrEntry("AIBattleSay_AILose_3_0", "I'll be back... I always am."),
 )
 
-/** 实际下发的表 = 抓包 38 条（套中文 overlay，见下）+ 激战台词补全（客户端按 key 逐条 merge，顺序无所谓）。 */
-internal val LIVE_SYS_STR: List<SysStrEntry> by lazy { LOCALIZED_CAPTURE_SYS_STR + AI_BATTLE_SAY }
+/** 实际下发的表 = 抓包 38 条 + 激战台词 44 条，均套中文 overlay（见下；客户端按 key 逐条 merge，顺序无所谓）。 */
+internal val LIVE_SYS_STR: List<SysStrEntry> by lazy { LOCALIZED_CAPTURE_SYS_STR + LOCALIZED_AI_BATTLE_SAY }
 
 /**
- * PopTag `zh-CN.tsv` 中文 overlay（key 小写，值里的字面 `\n` 转真换行）。
+ * 中文 overlay（`localization/zh-CN.tsv`，key 小写，值里的字面 `\n` 转真换行）。
  *
- * 只覆盖抓包 38 条的 value：key、顺序、条数都不变，客户端按 key merge 的语义不受影响；
- * 44 条 `AIBattleSay_*` 是 BnbEmu 自加的英文台词，暂留英文（用户 2026-12-11 已确认）。
- * 抓包原表 [CAPTURE_SYS_STR] 本身不动，`captureEntries` 仍是逐字节基准。
+ * 覆盖抓包 38 条与激战台词 44 条的 value：key、顺序、条数都不变，客户端按 key merge
+ * 的语义不受影响。抓包 38 条译文来自 PopTag `zh-CN.tsv`；44 条 `AIBattleSay_*` 是
+ * BnbEmu 自加台词，中文译文 2026-12-11 补齐（此前暂留英文）。
+ * 抓包原表 [CAPTURE_SYS_STR] 与英文台词原表 [AI_BATTLE_SAY] 本身不动，前者仍是逐字节基准。
  */
 private val ZH_SYS_STR_OVERLAY: Map<String, String> by lazy {
     DataResource.text("localization/zh-CN.tsv").lineSequence()
@@ -204,6 +205,13 @@ internal val LOCALIZED_CAPTURE_SYS_STR: List<SysStrEntry> by lazy {
     }
 }
 
+/** 下发的 44 条激战台词：英文原表套中文 overlay；没译文的 key 保持英文原文（现 44 条全有译文）。 */
+internal val LOCALIZED_AI_BATTLE_SAY: List<SysStrEntry> by lazy {
+    AI_BATTLE_SAY.map { e ->
+        ZH_SYS_STR_OVERLAY[e.key.lowercase()]?.let { e.copy(value = it) } ?: e
+    }
+}
+
 /**
  * csysstr.ssd 单一事实源：38 条文案全部在这里定义，包体实时派生。
  * 条数变化会自动改包长，不需要同步任何 hex 常量。
@@ -213,7 +221,7 @@ object CsysStr {
     /** 抓包原表 38 条（cap/firstconn_s2c_op2.bin 的逐字节基准）。 */
     val captureEntries: List<SysStrEntry> = CAPTURE_SYS_STR
 
-    /** 实际下发表（38 条中文 + 44 条台词），顺序即线上顺序。 */
+    /** 实际下发表（38 条抓包 + 44 条台词，均已套中文 overlay），顺序即线上顺序。 */
     val entries: List<SysStrEntry> = LIVE_SYS_STR
 
     /** csysstr.ssd 缓存体明文：u16 LE 条数 + 逐条两个 u32 LE 长度前缀串。 */
