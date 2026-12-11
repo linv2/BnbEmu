@@ -135,9 +135,9 @@ val JoinSessionReq = PKTHandler { c ->
         ChatSystemNotice(CHANNEL_OPEN_SOURCE_NOTICE),
     )
     if (debugMode) {
-        c.send(ChatMessage(SYSTEM_CHAT_SENDER, "Send !help to show debug commands"))
+        c.send(ChatMessage(SYSTEM_CHAT_SENDER, "发送 !help 查看调试命令"))
     }
 }
 
 private const val CHANNEL_OPEN_SOURCE_NOTICE =
-    "This standalone version is free and open-source. If you paid for it, you were scammed."
+    "本服务端为免费开源版本，如果你花钱买了它，你被骗了。"
