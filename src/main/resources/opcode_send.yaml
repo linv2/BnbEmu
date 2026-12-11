@@ -26,6 +26,8 @@ ChatSystemNotice: 26
 Whisper: 27
 SystemMsg: 30
 CurseFilterTable: 51
+# S->C op 61 = multisvrn.ssd 通知块，nation=china 首连握手期望（处理 0x6bc6ef）
+MultiServerNotice: 61
 FirstInfoTail: 67
 UserSimpleInfo: 70
 # S->C op 74 = C->S op 68 查用户位置/状态的回应（REA 确认处理函数 0x4e9bd4 等）

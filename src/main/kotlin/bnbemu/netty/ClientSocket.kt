@@ -46,6 +46,19 @@ class ClientSocket : SimpleChannelInboundHandler<ByteBuf>() {
      */
     var shopReturnStage: Int = ClientStage.Lobby.value
 
+    /**
+     * 是否 nation=china 客户端（汉化包改地区标志）。
+     * 判定：连入 china 端口（3848，banner Ver=63），或首连 op0 载荷 30B
+     * （english 22B，china 多两个 E4；AskFirstSession 里置位）。
+     * 影响：首推插入 op61、op1/op7 通告端口用 3848。
+     */
+    @Volatile
+    var isChinaClient: Boolean = false
+
+    /** 本连接的本地监听端口；未绑定（测试用 EmbeddedChannel）时为 null。 */
+    val localPort: Int?
+        get() = (ch.localAddress() as? java.net.InetSocketAddress)?.port
+
     val isConnected: Boolean
         get() = ::ctx.isInitialized && ::ch.isInitialized && ch.isActive
 

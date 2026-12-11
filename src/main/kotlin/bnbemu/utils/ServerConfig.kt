@@ -22,6 +22,20 @@ const val locale = "EN"
 const val Ver = 18
 
 /**
+ * nation=china 客户端（汉化包改地区标志后）期望的 banner 版本（0x68d021 按 nation 返回：
+ * english=18、china=63）。启动连接对 banner 第二 u16 做精确相等比较（0x68f94a），
+ * 不一致删 multisvr.ssd 并走 patcher 失败分支，单一 banner 值无法同时满足两者，
+ * 故 china 走独立 TCP 端口 [CN_TCP_PORT]，banner 给 [CN_VER]。
+ */
+const val CN_VER = 63
+
+/** english 客户端 TCP 端口（banner Ver=18）。 */
+const val EN_TCP_PORT = 3838
+
+/** nation=china 客户端 TCP 端口（banner Ver=63）；部署时云安全组须放行。 */
+const val CN_TCP_PORT = 3848
+
+/**
  * 全部字符串编解码用的单字节码表（聊天、昵称、密码、物品名、系统字串等都走它）。
  *
  * EN 离线客户端用 Windows CP_ACP，中文 Windows 上是 936（GBK）——PopTag 同款 fork

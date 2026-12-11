@@ -86,8 +86,15 @@ internal val EN_MULTI_SERVERS = listOf(
  * 只下发 flag=0 时 china 客户端筛选为空、连接前就报 ErrCannotLogin（2026-12-11 真机证实）。
  * 故同一 IP/端口下发 flag 0..6 共 7 条全覆盖；筛选只取相等者，登录条目不在 UI 显示。
  */
-internal val EN_LOGIN_SERVERS = (0..6).map { flag ->
-    LoginServerEntry(ip = ServerConfig.current.network.serverIp, port = 3838, flag = flag)
+internal val EN_LOGIN_SERVERS = loginServers()
+
+/**
+ * login 条目表：flag 0..6 全覆盖，端口按客户端类型
+ * （english 3838 / nation=china 3848，china 端口 banner Ver=63）。
+ * IP 取 Config.yaml network.serverIp。
+ */
+internal fun loginServers(port: Int = 3838): List<LoginServerEntry> = (0..6).map { flag ->
+    LoginServerEntry(ip = ServerConfig.current.network.serverIp, port = port, flag = flag)
 }
 
 /** info 流末字节：当前服务器序号（抓包 0） */

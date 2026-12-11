@@ -18,6 +18,10 @@ import bnbemu.packet.ConnEstablished
 import bnbemu.server.LobbyPeriodicPush
 import bnbemu.server.Room
 import bnbemu.service.PlayerService
+import bnbemu.utils.CN_TCP_PORT
+import bnbemu.utils.CN_VER
+import bnbemu.utils.EN_TCP_PORT
+import bnbemu.utils.Ver
 import bnbemu.utils.debugMode
 import org.tinylog.kotlin.Logger
 import java.net.InetSocketAddress
@@ -32,7 +36,9 @@ object NettyServer {
     // 单机版统一收敛为单线程 workerGroup：协议处理、Passport、UDP 与 BattleSession 定时器均在同一 EventLoop 上串行执行
     val workerGroup = MultiThreadIoEventLoopGroup(1, factory)
 
-    private val TCP_PORTS = listOf(3838)
+    // 3838 english（banner Ver=18）；3848 nation=china（banner Ver=63，精确相等比较，
+    // 单一 banner 无法兼顾，见 ServerConfig.CN_VER）。部署时云安全组须放行 3848。
+    private val TCP_PORTS = listOf(EN_TCP_PORT, CN_TCP_PORT)
     private val UDP_PORTS = listOf(3839, 4849)
     private val boundChannels = CopyOnWriteArrayList<Channel>()
     private val shutdownOnce = AtomicBoolean(false)
@@ -52,32 +58,34 @@ object NettyServer {
     }
 
     private fun startTcpServers() {
-        val tcpBoot = ServerBootstrap().apply {
-            group(bossGroup, workerGroup)
-
-            channelFactory(ChannelFactory<ServerChannel> {
-                NioServerSocketChannel()
-            })
-
-            option(ChannelOption.SO_BACKLOG, 64)
-            childOption(ChannelOption.TCP_NODELAY, true)
-            childOption(ChannelOption.SO_KEEPALIVE, true)
-            childOption(ChannelOption.ALLOCATOR, PooledByteBufAllocator.DEFAULT)
-
-            childHandler(object : ChannelInitializer<SocketChannel>() {
-                override fun initChannel(ch: SocketChannel) {
-                    ch.pipeline().addLast(
-                        Decoder(),
-                        Encoder(),
-                        ClientSocket(),
-                    )
-
-                    ch.writeAndFlush(ConnEstablished())
-                }
-            })
-        }
-
         TCP_PORTS.forEach { port ->
+            val chinaPort = port == CN_TCP_PORT
+            val tcpBoot = ServerBootstrap().apply {
+                group(bossGroup, workerGroup)
+
+                channelFactory(ChannelFactory<ServerChannel> {
+                    NioServerSocketChannel()
+                })
+
+                option(ChannelOption.SO_BACKLOG, 64)
+                childOption(ChannelOption.TCP_NODELAY, true)
+                childOption(ChannelOption.SO_KEEPALIVE, true)
+                childOption(ChannelOption.ALLOCATOR, PooledByteBufAllocator.DEFAULT)
+
+                childHandler(object : ChannelInitializer<SocketChannel>() {
+                    override fun initChannel(ch: SocketChannel) {
+                        val socket = ClientSocket().apply { isChinaClient = chinaPort }
+                        ch.pipeline().addLast(
+                            Decoder(),
+                            Encoder(),
+                            socket,
+                        )
+
+                        ch.writeAndFlush(ConnEstablished(if (chinaPort) CN_VER else Ver))
+                    }
+                })
+            }
+
             tcpBoot.bind(port).addListener(ChannelFutureListener { future ->
                 if (future.isSuccess) {
                     boundChannels += future.channel()
