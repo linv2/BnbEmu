@@ -138,3 +138,48 @@ ShopConnStateReq: 316
 # ----- trade / exchange -----
 # 交易/交换 UI 命令包（REA 确认组包点 0x5EA3FD），业务未实现，静默消费。
 ExchangeCmdReq: 363
+
+# ----- a1 低段未覆盖补齐（REA 定性 2026-12-11，真机未出现，DEBUG 审计消费）-----
+# 语义证据与未钉死点见 handler/LowOp*Handlers.kt 注释；带等待锁的
+# op 36/46/47/50/53/79 真机出现时优先补真实回应。
+ConfirmIdReq: 3
+DisconnectExistingReq: 12
+SystemInfoReportReq: 13
+MoveToChannelReq: 14
+WhisperByNameReq: 22
+InviteUserReq: 23
+UnknownOp24Req: 24
+EKeyCodeSubmitReq: 32
+EKeyCipherSubmitReq: 33
+FindIdCheckReq: 34
+NewUserRegisterFinalReq: 35
+NewUserRegisterReq: 36
+QuestAcceptReq: 43
+UnknownOp45Req: 45
+FindPasswordReq: 46
+CheckSsnReq: 47
+GuildChatReq: 48
+ContractAgreeReq: 49
+ItemLockSetReq: 50
+ItemLockPasswordReq: 51
+ChangeItemLockPasswordReq: 52
+FindItemLockPasswordReq: 53
+UnknownOp54Req: 54
+SelectUserReq: 71
+SpeakerReq: 72
+AltUserListPageReq: 79
+BanVoteReq: 91
+ChangeRoomNameReq: 93
+UnknownOp94Req: 94
+UnknownOp96Req: 96
+UnknownOp98Req: 98
+ExchangeActionReq: 99
+ShopPresentPassCheckReq: 100
+PunishUserReq: 104
+UnknownOp113Req: 113
+RabbitCatchEventReq: 120
+UnknownOp122Req: 122
+UnknownOp123Req: 123
+UnknownOp128Req: 128
+TileLapReportReq: 129
+BonusStageAckReq: 130
