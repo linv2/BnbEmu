@@ -26,7 +26,7 @@ import bnbemu.netty.PKT
  *   改动会偏离抓包基准，需自行验证客户端表现。
  */
 fun WelcomeNotice(
-    text: String = "Server Emulator https://github.com/krrr/BnbEmu",
+    text: String = "欢迎来到泡泡堂！",
     displayMs: Int = 35000,
 ) = PKT {
     EncodeCipherStr(text)

@@ -17,12 +17,33 @@ object AppearanceRules {
      * 装备大类 = 9（`sub_67884E`: category 10/18 → 大类 9，槽位 216~239），
      * 因此从 [PlayerProfile.equips] 里按物品定义分类筛即可，不必解析槽位。
      */
-    fun namePlateStyle(profile: PlayerProfile): Int =
-        profile.equips.values
+    fun namePlateStyle(profile: PlayerProfile): Int = namePlateStyle(profile.equips)
+
+    fun namePlateStyle(equips: Map<Int, Int>): Int =
+        equips.entries
             .asSequence()
-            .mapNotNull { ItemDefCatalog.find(it) }
+            .sortedBy { it.key }
+            .mapNotNull { (_, itemId) -> if (itemId == 0) null else ItemDefCatalog.find(itemId) }
             .firstOrNull { it.category == ItemCategory.ID_DECO }
-            ?.skinId ?: 0
+            ?.skinId?.coerceAtLeast(0) ?: 0
+
+    /**
+     * 已穿戴进场特效的样式序号（255 = 未穿戴，客户端读为 -1）。
+     *
+     * 进场特效 = [ItemCategory.FANFARE]（`Item/Fanfare###`），大类 9（槽位 216~239），
+     * 对应 `SetPlayer` 头部 `enterEffectId`，客户端 `CA.exe sub_4D70D5` 播放 `"Fanfare%03d"`。
+     */
+    fun fanfareStyle(profile: PlayerProfile): Int = fanfareStyle(profile.equips)
+
+    fun fanfareStyle(equips: Map<Int, Int>): Int =
+        equips.entries
+            .asSequence()
+            .sortedBy { it.key }
+            .mapNotNull { (_, itemId) -> if (itemId == 0) null else ItemDefCatalog.find(itemId) }
+            .firstOrNull { it.category == ItemCategory.FANFARE }
+            ?.skinId
+            ?.takeIf { it in 0..254 }
+            ?: 255
 
     /**
      * 等级内的经验千分比 0..999。

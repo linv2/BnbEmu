@@ -132,7 +132,13 @@ ShopVersion: 261
 UserItemUpdate: 274
 Unk293: 293
 UserMarketMyItemList: 302
+UserMarketLucciSync: 305
+UserMarketCashSync: 306
+UserMarketRegisterResult: 308
+UserMarketStopResult: 309
 UserMarketItemList: 310
+UserMarketChangePriceResult: 311
+UserMarketBuyResult: 312
 UserInventoryInfo: 413
 WelcomeNotice: 423
 # 进练习房 (op 75) 回应链的 send 包 (tst.pcap 逆向; 同 op 多包名可并存, OpcodeManager 按函数名查表)

@@ -2,6 +2,7 @@ package bnbemu.handler.room
 
 import bnbemu.data.AirplaneItemTable
 import bnbemu.data.MapCatalog
+import bnbemu.domain.CharacterRules
 import bnbemu.domain.CharacterType
 import bnbemu.netty.BattleUdpBridge
 import bnbemu.netty.Decode1
@@ -113,7 +114,13 @@ val StartGameReq = PKTHandler { c ->
     }
 
     val mapName = MapCatalog.ref(effectiveMapId)?.name ?: FALLBACK_MAP_NAME
-    Logger.info("StartGame. mapId: $effectiveMapId, mapName: $mapName, mode=${room.mode}")
+    // op112 themeId 须是 EN 客户端本地 fx Map 下标（客户端按此下标取条目名与
+    // mapName 前缀比对），不能回声请求里的扩充表 sort_order，否则弹无效地图。
+    val clientThemeId = MapCatalog.enFxThemeId(mapName) ?: run {
+        Logger.warn("[StartGame] 地图 $mapName 不在 EN 客户端本地表，op112 themeId 回退请求值 $effectiveThemeId（客户端可能弹无效地图）")
+        effectiveThemeId
+    }
+    Logger.info("StartGame. mapId: $effectiveMapId, mapName: $mapName, mode=${room.mode}, clientThemeId=$clientThemeId")
 
     val mapLimit = MapCatalog.maxPlayerOf(effectiveMapId)
     if (room.activeSlotCount > mapLimit) {
@@ -138,7 +145,9 @@ val StartGameReq = PKTHandler { c ->
         val slot = room.slots.getOrNull(i)
         val rawBomber = slot?.bomber?.toInt()
         val bomberId = when {
-            rawBomber == RANDOM_CHARACTER_ID -> CharacterType.Lucy.value
+            rawBomber == RANDOM_CHARACTER_ID -> CharacterRules.rollRandomBomber().also {
+                Logger.info("[StartGame] 随机选角 slot=$i 抽中 bomber=$it")
+            }
             rawBomber != null -> rawBomber
             i == 0 -> CharacterType.Dao.value
             else -> CharacterType.Boz.value
@@ -219,7 +228,7 @@ val StartGameReq = PKTHandler { c ->
         GameStartMapInfo(
             randomSeed = randomSeed,
             mapId = effectiveMapId,
-            themeId = effectiveThemeId,
+            themeId = clientThemeId,
             mapName = mapName,
             gameOptions = gameOptions,
             // 名冊唯一入口: 誰參戰 / 出生點 / 角色 / 隊伍全部在這裡定死 (見 GameStartSlotConfig)。

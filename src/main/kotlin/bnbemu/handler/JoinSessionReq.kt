@@ -19,7 +19,6 @@ import bnbemu.packet.lobby.liveSessionEntries
 import bnbemu.packet.user.MyPageSlots
 import bnbemu.packet.lobby.SessionList
 import bnbemu.server.LobbyRooms
-import bnbemu.packet.shop.ShopPackageMap
 import bnbemu.packet.shop.ShopStringTable
 import bnbemu.packet.shop.ShopVersion
 import bnbemu.packet.WelcomeNotice
@@ -116,7 +115,7 @@ val JoinSessionReq = PKTHandler { c ->
         // op 20 第 8 栏现在也带同一个值，两者谁先谁后都不再影响余额。
         UserDynamicInfoValue(0, lucci), FxConfig(), DynamicMapInfo(),
         LobbyRooms.roomList(),
-        ShopStringTable(), ShopPackageMap(), ChannelsGameState(tailOnes = 2),
+        ShopStringTable(), ChannelsGameState(tailOnes = 2),
         // ⚠️ op 20 (UserDynamicInfo) 是本機玩家動態檔案快照:
         //    第 12 欄 = 角色 ID, 必須按當前角色生成；第 8 欄 = Lucci (整包快照, 发 0 会清零余额)。
         UserDynamicInfo(
@@ -136,9 +135,9 @@ val JoinSessionReq = PKTHandler { c ->
         ChatSystemNotice(CHANNEL_OPEN_SOURCE_NOTICE),
     )
     if (debugMode) {
-        c.send(ChatMessage(SYSTEM_CHAT_SENDER, "Send !help to show debug commands"))
+        c.send(ChatMessage(SYSTEM_CHAT_SENDER, "发送 !help 查看调试命令"))
     }
 }
 
 private const val CHANNEL_OPEN_SOURCE_NOTICE =
-    "This standalone version is free and open-source. If you paid for it, you were scammed."
+    "本服务端为免费开源版本，如果你花钱买了它，你被骗了。"

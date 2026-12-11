@@ -41,6 +41,12 @@ enum class CharacterType(val value: Int) {
     SuperDiz(18),
     // 雷
     Ray(19),
+    // AI 专用 NPC（N01..N05，玩家不可选，!char 可强制）
+    GstaZombie(20),
+    Thrilla(21),
+    ZombieSue(22),
+    MrGhooost(23),
+    Npc05(24),
     // 超级小忽
     SuperSu(25),
     // 露西
@@ -50,7 +56,10 @@ enum class CharacterType(val value: Int) {
     // 超级露西
     SuperLucy(28),
     // 超级洋葱妹妹
-    SuperErini(29)
+    SuperErini(29),
+    // 隐藏角色：海盗船长 / 圣诞老人（30/31 顺序待真机看形象定）
+    Lodumani(30),
+    Santa(31)
 }
 
 /**
@@ -102,6 +111,9 @@ object ItemCategory {
 
     /** 19 = 纸娃娃（`CGOAvatar`，大类 5，走 op 100 的 count3，要求 `param > 0`） */
     const val AVATAR = 19
+
+    /** 20 = 超级幻影 **/
+    const val ADVANCE_BLUR = 20
 
     /** 29 = 天梯段位装饰（`LadderDeco/LadderDeco_*`，大类 9） */
     const val LADDER_DECO = 29

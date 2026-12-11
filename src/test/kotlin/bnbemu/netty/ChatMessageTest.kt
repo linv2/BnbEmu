@@ -119,7 +119,7 @@ class ChatMessageTest {
             val op26Packets = readAllOutbound(ch).filter { OpcodeManager.getSendOp(it::class.java) == 26 }
             assertEquals(1, op26Packets.size, "进频道握手应下发一条 S→C op 26 系统提示")
             assertEquals(
-                "This standalone version is free and open-source. If you paid for it, you were scammed." to 0,
+                "本服务端为免费开源版本，如果你花钱买了它，你被骗了。" to 0,
                 decodeChatSystemNotice(op26Packets.single()),
             )
         } finally {
