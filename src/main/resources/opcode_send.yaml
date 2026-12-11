@@ -28,6 +28,8 @@ SystemMsg: 30
 CurseFilterTable: 51
 FirstInfoTail: 67
 UserSimpleInfo: 70
+# S->C op 74 = C->S op 68 查用户位置/状态的回应（REA 确认处理函数 0x4e9bd4 等）
+UserLocationResult: 74
 CreateSessionResult: 80
 JoinSessionResult: 81
 AutoJoinSessionResult: 82
