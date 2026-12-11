@@ -25,9 +25,10 @@ import java.util.concurrent.TimeUnit
  * 0x40 也照常挂 2.8s 引信，遥控泡会自己提前炸。现在 0x40 挂起引信（永不到期），
  * 只等手动引爆（[BattleSession.detonateRemoteBomb]，调试命令 `!detonate [slot]`）。
  *
- * 客户端触发方式（再按一次道具键）目前没有确凿证据，故本文件只测服务端侧：
- * 挂起、手动引爆广播、互斥（不二次引爆）。触发包待真机抓包确认，见
- * BattleSession.detonateRemoteBomb 的注释。
+ * 客户端触发方式（2026-12-11 上午 REA 反编译确认，见 ~/workspace/rea/remote-bomb-findings.md）：
+ * 再按一次道具键就是重发 op 106/0x40（bombToken 递增），无专用引爆包；服务端以自身状态区分，
+ * 槽位已有未引爆遥控泡时收到 op 106/0x40 = 引爆（[SetBomberEventReq]），否则 = 放下。
+ * 本文件测服务端侧：挂起、手动引爆广播、互斥（不二次引爆）、重复 op 106 即引爆。
  */
 class RemoteBombTest {
 
@@ -179,6 +180,28 @@ class RemoteBombTest {
 
             // 越界槽位
             assertFalse(battle.detonateRemoteBomb(99), "越界槽位引爆必须返回 false")
+        }
+    }
+
+    @Test
+    fun testRepeatOp106DetonatesInsteadOfPlacing() {
+        runBattle { battle, ch, cs ->
+            val bombId = placeBomb(ch, cs, battle, flags = 0x41)
+            assertTrue(battle.hasPendingRemoteBomb(0))
+            ch.outboundMessages().clear()
+
+            // 第二次按道具键：客户端重发 op 106/0x40（bombToken 递增），服务端解释为手动引爆
+            val (row2, col2) = pickNonPinCell(battle)
+            with(SetBomberEventReq) {
+                Unpooled.wrappedBuffer(bombBody(row2, col2, 41, 0x41)).handle(cs)
+            }
+            assertNull(battle.getBomb(bombId), "重复 op 106/0x40 必须引爆已有遥控泡，而不是再放一颗")
+            assertFalse(battle.hasPendingRemoteBomb(0))
+            assertEquals(
+                listOf(encode(SetBombState(bombId, state = 0)).toHexString()),
+                sentPackets(ch),
+                "重复 op 106/0x40 只下一包 op138 state=0，不回 op139、不放新泡",
+            )
         }
     }
 
