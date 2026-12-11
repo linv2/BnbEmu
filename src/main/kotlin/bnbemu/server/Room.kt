@@ -362,7 +362,8 @@ class Room(
 
     /**
      * 真人玩家主动退回大厅：只释放该连接占用的槽位并通知房内其他人，
-     * **保留房间实例与 [LobbyRooms] 快照**，这样退回大厅后房间仍在列表里、可再次加入。
+     * 房内仍有真人时**保留房间实例与 [LobbyRooms] 快照**，这样退回大厅后房间仍在列表里、可再次加入；
+     * 房内已无真人且无进行中对局时销毁房间（空房不留在大厅列表里）。
      * 必须在所属 [executor] 内调用（用 [Room.leaveToLobby] 投递）。
      *
      * @return 本次释放的槽号列表
@@ -406,6 +407,16 @@ class Room(
         }
 
         remainingClients.forEach { it.send(*packets.toTypedArray()) }
+        // 房内已无真人且无进行中对局：销毁房间（从大厅列表消失）。
+        // 覆盖最后离开者是非房主的情形——房主位虽已转交（FLAG_CHIEF），但 ownerUserId
+        // 不变，leaveToLobby/shouldDissolveAfter 的“房主离开”分支不会触发，旧逻辑会把
+        // 0 连接空房永久留在列表里。断线清理同样走这里。对局中离开时 battle != null，
+        // 仍保留到结算（dissolveAfterBattle 机制），不受影响。
+        if (remainingClients.isEmpty() && battle == null) {
+            Logger.info("[Room] 房内已无真人且无对局，房间解散 room=$sessionId slots=$released")
+            destroy()
+            return released
+        }
         syncLobby()
         Logger.info(
             "[Room] 玩家退回大厅，房间保留 room=$sessionId slots=$released " +
@@ -836,6 +847,17 @@ class Room(
             )
             val ready = intent?.ready ?: true
             slot.state = if (ready) FLAG_READY else 0
+        }
+
+        // 回房时真人非房主槽也自动重新准备（开局前 FLAG_READY 已清，此前只有 Bot 槽
+        // 刷新准备态，真人回房后要手动点准备）。复用 setSlotReady：房主位按客户端约定
+        // （sub_524EA0）绝不保持 FLAG_READY；broadcast=false，准备态由下面的 op 155
+        // slotStates 与房间链统一带出。注意只对真人槽：服务端 Bot 的准备态由上面的
+        // 大脑刷新（isProtocolHuman 含 ServerBot，不能直接用它判断）。
+        slots.forEachIndexed { idx, slot ->
+            if (slot.occupant is SlotOccupant.Human) {
+                setSlotReady(idx, true, broadcast = false)
+            }
         }
 
         val states = slotStates ?: (0 until 3).map { slots.getOrNull(it)?.state?.toInt() ?: 0 }
