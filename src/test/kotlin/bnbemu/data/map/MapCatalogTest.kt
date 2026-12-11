@@ -116,4 +116,14 @@ class MapCatalogTest {
             assertFalse(t.canHost(t.maxPlayer + 1, 1), "${t.name} 不该容下超额人数")
         }
     }
+
+    @Test
+    fun `EN 本地 fx 下标与抓包及真机样本一致`() {
+        // op112 themeId 是 EN 客户端 fx.idd Map/* 下标：抓包 Cemetery04=29；
+        // 2026-12-12 真机 Factory07 请求 theme=148（扩充表 sort_order）弹无效地图，
+        // EN 本地 Factory07=49、第 148 条是 Rabbit01。
+        assertEquals(29, MapCatalog.enFxThemeId("Cemetery04"))
+        assertEquals(49, MapCatalog.enFxThemeId("Factory07"))
+        assertNull(MapCatalog.enFxThemeId("NoSuchMap99"))
+    }
 }
