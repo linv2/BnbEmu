@@ -84,6 +84,16 @@ data class RoomConfig(
     val autoBotBomber: Int = CharacterType.PoshEvie.value,
 )
 
+data class GmConfig(
+    /** GM 控制台开关，默认关；开启后也默认只绑本机。 */
+    val enabled: Boolean = false,
+    /** 绑定地址。默认 127.0.0.1（SSH 隧道访问）；改 0.0.0.0 公网开放必须同时设 token。 */
+    val host: String = "127.0.0.1",
+    val port: Int = 18080,
+    /** API 鉴权 token（请求头 X-GM-Token）；空 = 仅本机绑定时允许无 token。 */
+    val token: String = "",
+)
+
 data class AppConfig(
     val debugMode: Boolean = true,
     val showDecValue: Boolean = false,
@@ -92,6 +102,7 @@ data class AppConfig(
     val battle: BattleConfig = BattleConfig(),
     val network: NetworkConfig = NetworkConfig(),
     val room: RoomConfig = RoomConfig(),
+    val gm: GmConfig = GmConfig(),
 )
 
 /**
@@ -176,6 +187,7 @@ object ServerConfig {
         val battleNode = root.childMap("battle")
         val networkNode = root.childMap("network")
         val roomNode = root.childMap("room")
+        val gmNode = root.childMap("gm")
 
         return AppConfig(
             debugMode = root.bool("debugMode", defaults.debugMode, sourceName),
@@ -201,6 +213,12 @@ object ServerConfig {
                 autoBotBrain = roomNode.str("autoBotBrain", defaults.room.autoBotBrain, sourceName),
                 autoBotBomber = roomNode.int("autoBotBomber", defaults.room.autoBotBomber, sourceName)
                     .coerceIn(0, 32),
+            ),
+            gm = GmConfig(
+                enabled = gmNode.bool("enabled", defaults.gm.enabled, sourceName),
+                host = gmNode.str("host", defaults.gm.host, sourceName),
+                port = gmNode.int("port", defaults.gm.port, sourceName).coerceIn(1, 65535),
+                token = gmNode.scalar("token")?.trim() ?: defaults.gm.token,
             ),
         )
     }

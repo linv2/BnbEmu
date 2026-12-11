@@ -10,6 +10,8 @@ interface PlayerRepository : AutoCloseable {
     fun findByUserId(userId: Int): PlayerProfile?
     fun findByUsername(username: String): PlayerProfile?
     fun findByCharName(charName: String): PlayerProfile?
+    /** 全部档案快照（GM 控制台账号列表用）。 */
+    fun listAll(): List<PlayerProfile> = emptyList()
     fun save(profile: PlayerProfile)
     fun getOrCreateByUsername(username: String): PlayerProfile
     fun getOrCreateByUserId(userId: Int, defaultCharName: String = "Player"): PlayerProfile

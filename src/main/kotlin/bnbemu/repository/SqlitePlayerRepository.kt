@@ -202,6 +202,8 @@ class SqlitePlayerRepository(
     override fun findByCharName(charName: String): PlayerProfile? =
         byUserId.values.firstOrNull { it.charName.equals(charName, ignoreCase = true) }
 
+    override fun listAll(): List<PlayerProfile> = byUserId.values.sortedBy { it.userId }
+
     override fun save(profile: PlayerProfile) {
         val snapshot = synchronized(profile) {
             ProfileSnapshot(
