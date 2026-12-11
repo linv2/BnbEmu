@@ -1,7 +1,6 @@
 package bnbemu.handler
 
 import bnbemu.netty.Decode1
-import bnbemu.netty.DecodeStr
 import bnbemu.netty.PKTHandler
 import org.tinylog.kotlin.Logger
 
@@ -18,9 +17,10 @@ import org.tinylog.kotlin.Logger
  */
 val ExchangeCmdReq = PKTHandler { c ->
     val flag = if (readableBytes() >= 1) Decode1 else -1
-    val text = if (readableBytes() >= 2) DecodeStr else ""
+    // 字符串编码（普通 DecodeStr 还是 cipher 变体）未核实，只记字节数不解码，
+    // 免得审计日志出现乱码误导判断；真机样本为空串（E1(0)+E2(0)）。
     Logger.debug(
-        "[ExchangeCmd] op363 交易 UI 命令 flag=$flag text='$text' " +
+        "[ExchangeCmd] op363 交易 UI 命令 flag=$flag strBytes=${readableBytes()} " +
             "from=${c.ch.remoteAddress()} playerId=${c.playerId}"
     )
 }
