@@ -2,6 +2,7 @@ package bnbemu.handler.room
 
 import bnbemu.data.AirplaneItemTable
 import bnbemu.data.MapCatalog
+import bnbemu.domain.CharacterRules
 import bnbemu.domain.CharacterType
 import bnbemu.netty.BattleUdpBridge
 import bnbemu.netty.Decode1
@@ -144,7 +145,9 @@ val StartGameReq = PKTHandler { c ->
         val slot = room.slots.getOrNull(i)
         val rawBomber = slot?.bomber?.toInt()
         val bomberId = when {
-            rawBomber == RANDOM_CHARACTER_ID -> CharacterType.Lucy.value
+            rawBomber == RANDOM_CHARACTER_ID -> CharacterRules.rollRandomBomber().also {
+                Logger.info("[StartGame] 随机选角 slot=$i 抽中 bomber=$it")
+            }
             rawBomber != null -> rawBomber
             i == 0 -> CharacterType.Dao.value
             else -> CharacterType.Boz.value
