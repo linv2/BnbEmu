@@ -3,6 +3,7 @@ package bnbemu.netty
 import bnbemu.codec.CRC8
 import bnbemu.domain.MAX_SESSION_SLOTS
 import bnbemu.server.BattleActor
+import bnbemu.server.BattleSession
 import bnbemu.server.Room
 import bnbemu.utils.ServerConfig
 import bnbemu.utils.debugMode
@@ -371,6 +372,9 @@ object BattleUdpBridge : SimpleChannelInboundHandler<DatagramPacket>() {
                     is BattleUdpCodec.DecodedPeerFrame.Probe -> {
                         // 客户端发起 Peer 探测，立刻替所有服务端 Bot 回保活探测，建立对端连通态
                         liveBattle.onHumanUdpProbe(sender)
+                        // 客户端正在探测某对端中继端口：补发一次真人交叉探测，帮另一真人
+                        // 对端完成建连（开局握手 op0 没覆盖到的情形；已发过的组合不再重复）。
+                        sendHumanCrossProbes(liveBattle)
                     }
                     is BattleUdpCodec.DecodedPeerFrame.Move -> {
                         liveBattle.onHumanUdpMove(
@@ -473,6 +477,52 @@ object BattleUdpBridge : SimpleChannelInboundHandler<DatagramPacket>() {
         var sent = false
         humanEndpointsForRoom(room).forEach { target ->
             sent = sendBotMove(slotId, userId, posX, posY, action, seq, sessionKey, target) || sent
+        }
+        return sent
+    }
+
+    /**
+     * 真人交叉探测的 (发出方槽, 接收方槽, 接收方当前端点) 组合；纯计算，不发包。
+     *
+     * 只在多真人（≥2）且无服务端 Bot 的对局里非空：有 Bot 时 Bot 探测已覆盖激活路径，
+     * 不再重复发。发出方槽的中继端口是 [portForSlot]（fromSlot），接收方是另一真人的
+     * 当前已学习端点（[endpointsByUserId]，未学到时该对组合跳过）。
+     */
+    fun humanCrossProbePairs(battle: BattleSession): List<Triple<Int, Int, InetSocketAddress>> {
+        if (battle.isDestroyed) return emptyList()
+        val humans = (0 until MAX_SESSION_SLOTS).mapNotNull { slotId ->
+            val actor = battle.slotState(slotId)?.actor
+            if (actor is BattleActor.Human) slotId to actor.userId else null
+        }
+        if (humans.size < 2) return emptyList()
+        if ((0 until MAX_SESSION_SLOTS).any { battle.slotState(it)?.actor is BattleActor.ServerBot }) return emptyList()
+        val pairs = mutableListOf<Triple<Int, Int, InetSocketAddress>>()
+        for ((fromSlot, _) in humans) {
+            for ((toSlot, toUserId) in humans) {
+                if (fromSlot == toSlot) continue
+                val target = endpointsByUserId[toUserId] ?: continue
+                pairs.add(Triple(fromSlot, toSlot, target))
+            }
+        }
+        return pairs
+    }
+
+    /**
+     * 真人交叉探测：对局内每对真人 (A, B)，从 B 的中继端口（3840+B 槽）给 A 发一个
+     * 内层 slot=B 的探测帧，反之亦然。复用 [BattleUdpCodec.encodeProbeFrame]，不新编格式。
+     *
+     * 背景（REA，见 human-move-send-findings.md §5-§8）：客户端往 op 136 peers[] 发
+     * 移动帧，但注册门控可能拦住真人对端；服务端从对端中继端口主动发来的探测帧，客户端
+     * 接收侧有按来源地址现建连接的路径，可能激活回发。同一 (fromSlot, toSlot, target)
+     * 组合每局只发一次（端点变化时重新发），避免每次学到端点都重复发。
+     *
+     * @return 是否实际发出至少一个探测帧（无真人对、有人没学到端点、有 Bot、或已发过时返回 false）
+     */
+    fun sendHumanCrossProbes(battle: BattleSession): Boolean {
+        var sent = false
+        for ((fromSlot, toSlot, target) in humanCrossProbePairs(battle)) {
+            if (!battle.claimHumanCrossProbe(fromSlot, toSlot, target)) continue
+            sent = sendProbe(fromSlot, target) || sent
         }
         return sent
     }

@@ -12,6 +12,7 @@ import bnbemu.server.sim.SimConfig
 import bnbemu.server.sim.SimSlotSpec
 import bnbemu.server.sim.SimSlotState
 import bnbemu.utils.debugMode
+import bnbemu.netty.BattleUdpBridge
 import bnbemu.netty.ClientSocket
 import bnbemu.netty.PKT
 import bnbemu.handler.battle.AirplaneDropTarget
@@ -57,6 +58,7 @@ import io.netty.util.concurrent.AbstractScheduledEventExecutor
 import io.netty.util.concurrent.ScheduledFuture
 import org.tinylog.kotlin.Logger
 import java.net.InetSocketAddress
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 
 // ============================================================================
@@ -442,6 +444,20 @@ class BattleSession(
     val activeSlotCount: Int
         get() = slotStates.count { it.hasSeat }
 
+    /**
+     * 已发过的真人交叉探测 (fromSlot, toSlot, target) 组合；每局只发一次，目标端点
+     * 变化时重新发。随会话销毁而丢弃，无需单独清理。
+     */
+    private val humanCrossProbesSent = ConcurrentHashMap.newKeySet<Triple<Int, Int, InetSocketAddress>>()
+
+    /**
+     * 若该 (fromSlot, toSlot, target) 组合尚未发过真人交叉探测，记下并返回 true；
+     * 发过则返回 false。线程安全（[BattleUdpBridge] 从 Netty 事件循环与房间
+     * executor 两处调用）。
+     */
+    fun claimHumanCrossProbe(fromSlot: Int, toSlot: Int, target: InetSocketAddress): Boolean =
+        humanCrossProbesSent.add(Triple(fromSlot, toSlot, target))
+
     /** 怪物模式（StageClear / Mode 14）控制器；仅怪物模式对局实例化，随本会话销毁自动释放。 */
     var monster: MonsterBattleController? = null
         internal set
@@ -531,6 +547,14 @@ class BattleSession(
         gameOverFuture = null
         backToRoomFuture = null
 
+        // 每局开局清空上一局的真人 UDP 端点映射：上一局学到的 userId→端点
+        // （如 10000→:13891）若留下来，新一局的 Bot 探测与交叉探测会继续发向
+        // 死端点（14:14 实测 1824 帧全发向旧端点）。新一局的端点由开局后的
+        // 3839 握手与 3840+ 局内帧重新学习（learnHumanEndpoint），1 秒内回填。
+        // 注意：同房间另一场进行中的对局若存在，其映射也会被清掉，但其真人下
+        // 一帧移动即重新学习（channelRead0 按帧学习），影响在亚秒级。
+        BattleUdpBridge.resetSessionEndpoints()
+
         // 每局开局把槽位生命状态重置成 (座位上有人 ? ALIVE : OUT_OF_MATCH) 并清结算标志。
         //
         // 参战槽位 (座位上有人) 置 ALIVE，空槽置 OUT_OF_MATCH —— 保留"空槽"这个第三态，
@@ -570,6 +594,10 @@ class BattleSession(
             )
         }
         tickFuture = executor.scheduleAtFixedRate(::onTick, 0, BattleConfig.TICK_INTERVAL_MS, TimeUnit.MILLISECONDS)
+
+        // 开局交叉探测：端点若已在开局前学到（如同一房间连开两局），立即发一次；
+        // 否则等 3839 握手学到端点后由 probeAllBattles 补发（见 NettyServer）。
+        BattleUdpBridge.sendHumanCrossProbes(this)
     }
 
     // CGameSession::Update - 定时更新水泡倒计时并广播爆炸状态；超过对局时限 (默认 3 分钟) 自动判平局结束

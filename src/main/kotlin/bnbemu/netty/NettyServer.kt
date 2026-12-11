@@ -162,7 +162,29 @@ object HandlerRouterUDP : SimpleChannelInboundHandler<DatagramPacket>() {
                 remote?.address == sender.address
             }
         }
-        (own.ifEmpty { rooms }).forEach { room -> room.post { room.battle?.onHumanUdpProbe(sender) } }
+        (own.ifEmpty { rooms }).forEach { room ->
+            room.post {
+                room.battle?.onHumanUdpProbe(sender)
+                // 握手后对端端点刚学到：若房内已是多真人对局，补发一次真人交叉探测
+                // （开局时端点尚未学习，start() 里那次发不出去；见 BattleUdpBridge）。
+                room.battle?.let { BattleUdpBridge.sendHumanCrossProbes(it) }
+            }
+        }
+    }
+
+    /**
+     * 3839 握手包载荷里的 userId：首字节是 0x01 前缀，其后 4 字节是 BE u32 userId。
+     *
+     * 实测（2026-12-11 13:45:55 两客户端握手）：载荷 `01 00 00 27 10 ...` 与
+     * `01 00 00 27 11 ...` 仅第 5 字节不同，对应 userId 10000/10001；旧代码从
+     * 偏移 0 读 int 得到两人相同的 0x01000027，导致 endpointsByUserId 全记在
+     * 垃圾 key 下、按真人 userId 永远查不到，Bot 探测只能落到过期的单例端点。
+     * op0 由抓包证实；op1/op11 与 op0 同属握手族，假定同一布局。
+     */
+    private fun readHandshakeUserId(buf: ByteBuf): Int {
+        if (buf.readableBytes() < 1 + 4 + crcLenUDP) return 0
+        buf.skipBytes(1)
+        return buf.readInt()
     }
 
     override fun channelRead0(ctx: ChannelHandlerContext, packet: DatagramPacket) {
@@ -192,7 +214,7 @@ object HandlerRouterUDP : SimpleChannelInboundHandler<DatagramPacket>() {
         when (opcode) {
             // CWaitForLoginDlg::OnTimer / UDP handshake probe
             0 -> {
-                val userId = if (buf.readableBytes() >= 4 + crcLenUDP) buf.readInt() else 0
+                val userId = readHandshakeUserId(buf)
                 BattleUdpBridge.learnHumanEndpoint(sender, "udp3839/op0", userId)
                 probeAllBattles(sender)
                 // CWaitForLoginDlg::OnAckUDPCommunication
@@ -200,13 +222,13 @@ object HandlerRouterUDP : SimpleChannelInboundHandler<DatagramPacket>() {
             }
 
             1 -> {
-                val userId = if (buf.readableBytes() >= 4 + crcLenUDP) buf.readInt() else 0
+                val userId = readHandshakeUserId(buf)
                 BattleUdpBridge.learnHumanEndpoint(sender, "udp3839/op1", userId)
                 probeAllBattles(sender)
             }
 
             11 -> {
-                val userId = if (buf.readableBytes() >= 4 + crcLenUDP) buf.readInt() else 0
+                val userId = readHandshakeUserId(buf)
                 BattleUdpBridge.learnHumanEndpoint(sender, "udp3839/op11", userId)
                 probeAllBattles(sender)
             }
