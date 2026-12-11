@@ -49,7 +49,11 @@ EatObstacleReq: 111
 BomberActionReq: 112
 ThrowDartReq: 121
 SetEffectReq: 147
-DropObstacleReq: 148
+# op 148/150 是局内 P2P 对端连接未建立时的一级/二级求助包（REA 确认，
+# 旧名 DropObstacleReq 是误命名）；op 142 是局内事件队列上报。
+PeerConnectHelpReq2: 148
+PeerConnectHelpReq: 150
+GameMsgReportReq: 142
 SyncErrorReportReq: 149
 DestroyBoxReq: 126
 DrillReq: 124
@@ -130,3 +134,7 @@ ChargeNxReq: 277
 BuyItemReq: 267
 ShopInvenSyncReq: 294
 ShopConnStateReq: 316
+
+# ----- trade / exchange -----
+# 交易/交换 UI 命令包（REA 确认组包点 0x5EA3FD），业务未实现，静默消费。
+ExchangeCmdReq: 363
