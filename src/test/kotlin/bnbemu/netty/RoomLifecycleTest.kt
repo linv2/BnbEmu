@@ -11,8 +11,10 @@ import bnbemu.handler.shop.EnterShopReq
 import bnbemu.handler.user.ChangeEquipReq
 import bnbemu.handler.user.UserInfoReq
 import bnbemu.packet.ClientStage
+import bnbemu.server.FLAG_CHIEF
 import bnbemu.server.LobbyRooms
 import bnbemu.server.Room
+import bnbemu.server.state
 import bnbemu.service.PlayerService
 import bnbemu.service.player
 import io.netty.buffer.Unpooled
@@ -155,6 +157,77 @@ class RoomLifecycleTest {
         } finally {
             guestCh.finishAndReleaseAll()
             ch.finishAndReleaseAll()
+        }
+    }
+
+    @Test
+    fun `StageInitReq dissolves Room when the last member returns to lobby after chief handover`() {
+        val (ch, cs) = newClient(9714, "owner")
+        val (guestCh, guestCs) = newClient(9715, "guest")
+        try {
+            with(CreateSessionReq) { Unpooled.wrappedBuffer(createSessionPayload("LastLeaveRoom")).handle(cs) }
+            val room = Room.current!!
+            val guestProfile = requireNotNull(guestCs.player)
+            room.post { room.joinHuman(guestProfile, guestCs, 1, listOf(0)) }
+            ch.runPendingTasks(); guestCh.runPendingTasks()
+            assertSame(guestCs, room.slots[1].humanClient)
+
+            // 房主先退回大厅：房主位转交给客人，房间保留
+            with(StageInitReq) { Unpooled.buffer().handle(cs) }
+            ch.runPendingTasks(); guestCh.runPendingTasks()
+            assertSame(room, Room.current, "房主离开但仍有真人时房间必须保留")
+            assertNull(room.slots[0].humanClient)
+            assertSame(guestCs, room.slots[1].humanClient)
+            assertTrue((room.slots[1].state.toInt() and FLAG_CHIEF) != 0, "房主位应转交给留下的客人")
+
+            // 最后一人（已是房主位、但不是 ownerUserId）退回大厅：0 连接空房必须解散
+            // 回归：旧逻辑只在“房主离开”时解散，房主位转交后 ownerUserId 不变，最后一人
+            // 离开会走 leaveMember 保留分支，空房永久留在大厅列表里（room=77 现场）。
+            with(StageInitReq) { Unpooled.buffer().handle(guestCs) }
+            ch.runPendingTasks(); guestCh.runPendingTasks()
+            assertNull(Room.byId(room.sessionId), "最后一人离开后房间必须解散")
+            assertNull(Room.current, "最后一人离开后 Room.current 必须置空")
+            assertNull(
+                LobbyRooms.entries().firstOrNull { it.roomId == room.sessionId },
+                "最后一人离开后房间不得留在大厅列表里"
+            )
+        } finally {
+            guestCh.finishAndReleaseAll()
+            ch.finishAndReleaseAll()
+        }
+    }
+
+    @Test
+    fun `channelInactive dissolves Room when the last member disconnects after chief handover`() {
+        val (ch, cs) = newClient(9716, "owner")
+        val (guestCh, guestCs) = newClient(9717, "guest")
+        try {
+            with(CreateSessionReq) { Unpooled.wrappedBuffer(createSessionPayload("LastDisconnectRoom")).handle(cs) }
+            val room = Room.current!!
+            val guestProfile = requireNotNull(guestCs.player)
+            room.post { room.joinHuman(guestProfile, guestCs, 1, listOf(0)) }
+            ch.runPendingTasks(); guestCh.runPendingTasks()
+            assertSame(guestCs, room.slots[1].humanClient)
+
+            // 房主先断线：房间保留，房主位转交
+            ch.finishAndReleaseAll()
+            ch.runPendingTasks(); guestCh.runPendingTasks()
+            assertSame(room, Room.current, "房主断线但仍有真人时房间必须保留")
+            assertNull(room.slots[0].humanClient)
+            assertSame(guestCs, room.slots[1].humanClient)
+
+            // 最后一人断线：0 连接空房必须解散（所有人退出客户端后重登不应再看到旧房间）
+            guestCh.finishAndReleaseAll()
+            ch.runPendingTasks(); guestCh.runPendingTasks()
+            assertNull(Room.byId(room.sessionId), "最后一人断线后房间必须解散")
+            assertNull(Room.current, "最后一人断线后 Room.current 必须置空")
+            assertNull(
+                LobbyRooms.entries().firstOrNull { it.roomId == room.sessionId },
+                "最后一人断线后房间不得留在大厅列表里"
+            )
+        } finally {
+            if (guestCh.isOpen) guestCh.finishAndReleaseAll()
+            if (ch.isOpen) ch.finishAndReleaseAll()
         }
     }
 

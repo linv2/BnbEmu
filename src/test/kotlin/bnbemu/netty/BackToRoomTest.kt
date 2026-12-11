@@ -5,8 +5,11 @@ import bnbemu.packet.battle.BackToRoom
 import bnbemu.packet.battle.GameResult
 import bnbemu.packet.battle.InitGameResult
 import bnbemu.domain.PlayerProfile
+import bnbemu.packet.lobby.SESSION_TYPE_NORMAL
 import bnbemu.server.FLAG_CHIEF
+import bnbemu.server.FLAG_READY
 import bnbemu.server.Room
+import bnbemu.server.color
 import bnbemu.server.state
 import bnbemu.service.PlayerService
 import io.netty.buffer.Unpooled
@@ -136,6 +139,39 @@ class BackToRoomTest {
         val body = bodyOf(drain().first { opcodeOf(it) == 155 })
         assertEquals(FLAG_CHIEF, dec1(body[2]), "槽 0 房主位")
         assertEquals(0x04, dec1(body[6]), "槽 1 应回显 room.slots[1].state")
+    }
+
+    @Test
+    fun testBackToRoomAutoReadiesHumanNonChiefSlots() {
+        // 第二真人坐槽 1：普通 PvP、不同队伍（普通房队伍按 color 分）
+        room.sessionMode = 1
+        room.sessionType = SESSION_TYPE_NORMAL
+        val cs2 = ClientSocket()
+        val ch2 = EmbeddedChannel(cs2)
+        try {
+            val guest = PlayerService.registerProfile(PlayerProfile(userId = 2, username = "guest", charName = "guest"))
+            room.slots[1].assignHuman(guest.userId, cs2)
+            room.slots[0].color = 0
+            room.slots[1].color = 3
+            room.slots[0].state = FLAG_CHIEF // 房主位：按客户端约定绝不保持 FLAG_READY
+            room.slots[1].state = 0 // 开局前准备态已清（回房前的真实状态）
+            assertEquals(
+                Room.START_ERR_NOT_ALL_READY, room.validateNormalPvpStart(),
+                "前置：回房前非房主真人未准备，房主不能开局"
+            )
+
+            assertTrue(room.backToRoom(force = true))
+
+            // 房主槽保持 FLAG_CHIEF 且不带 FLAG_READY；非房主真人槽自动置 FLAG_READY
+            assertEquals(FLAG_CHIEF, room.slots[0].state.toInt(), "房主槽只保留 FLAG_CHIEF")
+            assertEquals(FLAG_READY, room.slots[1].state.toInt(), "非房主真人槽回房后应自动准备")
+            val body = bodyOf(drain().first { opcodeOf(it) == 155 })
+            assertEquals(FLAG_CHIEF, dec1(body[2]), "op 155 槽 0 房主位")
+            assertEquals(FLAG_READY, dec1(body[6]), "op 155 槽 1 应带 FLAG_READY")
+            assertNull(room.validateNormalPvpStart(), "回房自动准备后房主应能直接开局")
+        } finally {
+            ch2.finish()
+        }
     }
 
     // ---- 对局结束链路 ----
