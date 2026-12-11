@@ -354,13 +354,22 @@ object BattleUdpBridge : SimpleChannelInboundHandler<DatagramPacket>() {
         // 把原始数据报原样转发给该真人——客户端之间没有直连，只能靠服务器中继
         // 互相看到移动。不中继发给 Bot 槽的帧（那是给服务端 Bot 的，只进仿真），
         // 否则对方会收到同一帧两次。
+        // 转发必须从发包人槽的中继端口（3840+发包人槽）发出：接收方按 op 136
+        // peers[] 把对端地址注册为 (服务器, 3840+对端槽)，源端口对不上客户端会
+        // 丢弃/错认（Bot 移动帧正是从 Bot 槽端口发的，所以真人能看到 Bot 移动；
+        // 此前从收到端口转发，源是接收方自己的槽端口，真人互看不到移动）。
         val targetSlot = (localPort ?: -1) - basePort
         if (battle != null && targetSlot in 0 until MAX_SESSION_SLOTS) {
             val targetActor = battle.slotState(targetSlot)?.actor
             if (targetActor is BattleActor.Human) {
                 val target = endpointsByUserId[targetActor.userId]
                 if (target != null && target != sender) {
-                    ch.writeAndFlush(DatagramPacket(Unpooled.wrappedBuffer(raw), target))
+                    val relayChannel = if (senderSlot in 0 until MAX_SESSION_SLOTS) {
+                        channelForSlot(senderSlot) ?: ch
+                    } else {
+                        ch
+                    }
+                    relayChannel.writeAndFlush(DatagramPacket(Unpooled.wrappedBuffer(raw), target))
                 }
             }
         }
