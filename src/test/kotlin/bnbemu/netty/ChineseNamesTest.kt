@@ -242,4 +242,28 @@ class ChineseNamesTest {
         assertEquals("七彩蝶", byProd.getValue(2082).name)
         assertEquals("喇叭", byProd.values.first { it.name == "喇叭" }.name)
     }
+
+    @Test
+    fun `商城名全中文且无通用兜底名`() {
+        val items = ShopCatalogData.DEFAULT_ITEMS
+        // 修复前 1984 条落通用兜底（装扮 1888 条变“道具 <9 位 itemId>”，套装/道具 96 条同理）。
+        val generic = Regex("^(道具|套装|角色装扮) \\d{6,}$")
+        // 官方表里 3 条本身是英文造型名（Loving u / gameboy / Only you），保留。
+        val officialEnglish = setOf("Loving u", "gameboy", "Only you")
+        for (e in items) {
+            assertTrue(e.name in officialEnglish || e.name.any { it in '\u3400'..'\u9fff' },
+                "prodId=${e.prodId} 商城名应含中文: ${e.name}")
+            assertTrue(!generic.matches(e.name),
+                "prodId=${e.prodId} 商城名不应是通用兜底: ${e.name}")
+        }
+        val byProd = items.associateBy { it.prodId }
+        // 角色装扮按角色译名：Ike Avatar 10-0001 → 小乖装扮 10-0001。
+        assertEquals("小乖装扮 10-0001", byProd.getValue(956010001).name)
+        assertEquals("蓝妹妹装扮 10-0001",
+            items.first { it.category == 19 && it.name.startsWith("蓝妹妹装扮") }.name)
+        // 套装/幻影补译抽查。
+        assertEquals("金玉套装", items.first { it.name == "金玉套装" }.name)
+        assertEquals("基础幻影", items.first { it.name == "基础幻影" }.name)
+        assertEquals("段位装饰 S001", items.first { it.name == "段位装饰 S001" }.name)
+    }
 }

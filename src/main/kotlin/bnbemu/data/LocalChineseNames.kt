@@ -31,6 +31,18 @@ object LocalChineseNames {
         }.toMap()
     }
 
+    // 角色英文名 → 国服名（与 domain/CharacterType 注释一致）
+    private val characterNames = mapOf(
+        "Dao" to "皮蛋", "Diz" to "黑妞", "Moss" to "小强", "Melvin" to "葱头",
+        "Marid" to "蓝蓝", "Boz" to "宝宝", "Ike" to "小乖", "Plunk" to "胖墩",
+        "Daltokki" to "月野兔", "Su" to "小忽", "PoshEvie" to "蓝妹妹",
+        "LuxuryKephi" to "墩小爷", "SuperUni" to "超级小乖", "SuperDao" to "皮蛋超人",
+        "SuperDaltokki" to "超级月野兔", "SuperMoss" to "超级小强", "Erini" to "洋葱妹妹",
+        "SuperDiz" to "超级黑妞", "Ray" to "雷", "SuperSu" to "超级小忽",
+        "Lucy" to "露西", "SuperRay" to "超级雷", "SuperLucy" to "超级露西",
+        "SuperErini" to "超级洋葱妹妹", "Lodumani" to "海盗船长", "Santa" to "圣诞老人"
+    )
+
     fun item(original: String, resource: String, category: Int, itemId: Int): String {
         // This local id is repurposed as the character unlock, whereas CN324's
         // same numeric id identifies an unrelated butterfly decoration.
@@ -41,12 +53,19 @@ object LocalChineseNames {
             val part = mapOf("A" to "头饰", "B" to "面饰", "C" to "服装", "D" to "背饰", "E" to "翅膀", "F" to "角色饰品", "G" to "角色特效").getValue(it.groupValues[1])
             return "$part ${it.groupValues[1]}${it.groupValues[2]}"
         }
+        // 角色装扮 "<角色> Avatar NN-NNNN"（商城 cat 19 共 1920 条，官方表只覆盖 32 条）：
+        // 此前无规则，1888 条落到通用兜底变成“道具 <9 位 itemId>”。
+        Regex("([A-Za-z]+) Avatar (\\d+-\\d+)").matchEntire(original)?.let {
+            val who = characterNames[it.groupValues[1]] ?: it.groupValues[1]
+            return "${who}装扮 ${it.groupValues[2]}"
+        }
         if (original.any { it in '\u3400'..'\u9fff' }) return original
         val patterns = listOf(
             "Bomb " to "水泡 ", "Bomb" to "水泡 ", "CharDecoAdj " to "角色装饰 ",
             "CharDeco " to "角色装饰 ", "Slot background " to "背景 ",
             "Slot flag " to "旗帜 ", "Slot prop " to "摆件 ", "Slot border " to "边框 ",
-            "LadderDeco " to "段位装饰 ", "IDDeco " to "名牌 ", "Fanfare " to "入场特效 "
+            "LadderDeco " to "段位装饰 ", "IDDeco " to "名牌 ", "Fanfare " to "入场特效 ",
+            "GradeDeco " to "段位装饰 "
         )
         patterns.firstOrNull { original.startsWith(it.first) && original.removePrefix(it.first).any(Char::isDigit) }
             ?.let { return it.second + original.removePrefix(it.first) }
@@ -59,6 +78,8 @@ object LocalChineseNames {
             category == 14 -> "水泡"
             category == 16 -> "角色卡"
             category == 18 -> "名牌"
+            category == 19 -> "角色装扮"
+            category == 21 || category == 22 || category == 23 -> "套装"
             category == 29 -> "段位装饰"
             else -> "道具"
         }
