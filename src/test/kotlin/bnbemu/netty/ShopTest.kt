@@ -728,4 +728,24 @@ class ShopTest {
         assertEquals(bnbemu.service.PurchaseStatus.SUCCESS, PlayerService.purchaseCatalogItem(user.userId, bag).status)
         assertEquals(bnbemu.service.PurchaseStatus.ALREADY_OWNED, PlayerService.purchaseCatalogItem(user.userId, bag).status)
     }
+
+    @Test
+    fun testEveryPanelCharacterHasAvatarItems() {
+        // 客户端商城分桶 (0x670566) 对 cat19 装扮要求 item_def.skin_id == 所选角色，
+        // Emotion 子页 (大类3/子类3) 是纯 cat19 (target 1/5)。选角面板 27 个角色
+        // (0..19, 24..29, 31) 此前只有 13 个有装扮，其余选角后列表不联动、Emotion 为空。
+        val defs = bnbemu.data.ItemDefCatalog.DEFAULT_ITEMS
+            .filter { it.category == 19 }
+            .associateBy { it.itemId }
+        val shopAvatar = ShopCatalogData.DEFAULT_ITEMS.filter { it.category == 19 }
+        val panelChars = (0..19) + (24..29) + 31
+        for (char in panelChars) {
+            val mine = shopAvatar.filter { defs[it.itemId]?.skinId == char }
+            assertTrue(mine.isNotEmpty(), "角色 $char 无 cat19 装扮，商城列表不联动")
+            assertTrue(
+                mine.any { defs[it.itemId]?.targetCharId in setOf(1, 5) },
+                "角色 $char Emotion 子页 (target 1/5) 为空"
+            )
+        }
+    }
 }

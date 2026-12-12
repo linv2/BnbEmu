@@ -40,7 +40,8 @@ object LocalChineseNames {
         "SuperDaltokki" to "超级月野兔", "SuperMoss" to "超级小强", "Erini" to "洋葱妹妹",
         "SuperDiz" to "超级黑妞", "Ray" to "雷", "SuperSu" to "超级小忽",
         "Lucy" to "露西", "SuperRay" to "超级雷", "SuperLucy" to "超级露西",
-        "SuperErini" to "超级洋葱妹妹", "Lodumani" to "海盗船长", "Santa" to "圣诞老人"
+        "SuperErini" to "超级洋葱妹妹", "Lodumani" to "海盗船长", "Santa" to "圣诞老人",
+        "SuperPoshEvie" to "超级蓝妹妹", "SuperBoz" to "超级宝宝"
     )
 
     fun item(original: String, resource: String, category: Int, itemId: Int): String {
@@ -53,7 +54,7 @@ object LocalChineseNames {
             val part = mapOf("A" to "头饰", "B" to "面饰", "C" to "服装", "D" to "背饰", "E" to "翅膀", "F" to "角色饰品", "G" to "角色特效").getValue(it.groupValues[1])
             return "$part ${it.groupValues[1]}${it.groupValues[2]}"
         }
-        // 角色装扮 "<角色> Avatar NN-NNNN"（商城 cat 19 共 1920 条，官方表只覆盖 32 条）：
+        // 角色装扮 "<角色> Avatar NN-NNNN"（商城 cat 19 共 4627 条，官方表只覆盖 32 条）：
         // 此前无规则，1888 条落到通用兜底变成“道具 <9 位 itemId>”。
         Regex("([A-Za-z]+) Avatar (\\d+-\\d+)").matchEntire(original)?.let {
             val who = characterNames[it.groupValues[1]] ?: it.groupValues[1]
