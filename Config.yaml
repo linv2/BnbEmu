@@ -47,3 +47,13 @@ battle:
   winLucci: 120
   loseLucci: 40
   drawLucci: 60
+
+# GM 控制台（网页改金币/等级/发物品/广播）：默认关
+# 开启后默认只绑本机 127.0.0.1，远程访问用 SSH 隧道：
+#   ssh -L 18080:127.0.0.1:18080 ubuntu@<服务器IP> 后打开 http://127.0.0.1:18080
+# 如需公网直连：host 改 0.0.0.0 并必须设置 token（否则拒绝启动），同时云安全组放行 port
+gm:
+  enabled: false
+  host: "127.0.0.1"
+  port: 18080
+  token: ""
