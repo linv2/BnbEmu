@@ -257,10 +257,14 @@ class ChineseNamesTest {
                 "prodId=${e.prodId} 商城名不应是通用兜底: ${e.name}")
         }
         val byProd = items.associateBy { it.prodId }
-        // 角色装扮按角色译名：Ike Avatar 10-0001 → 小乖装扮 10-0001。
-        assertEquals("小乖装扮 10-0001", byProd.getValue(956010001).name)
-        // 蓝妹妹（skin 10）前几件已有 Fish 官方名，生成名从 10-0004 起。
-        assertEquals("蓝妹妹装扮 10-0004",
+        // 克隆装扮借供体官方名（zh-CN-donor-item-names.tsv，5213 条）：
+        // Ike Avatar 10-0001 借宝宝同部位官方名“别惹我”；超级蓝妹妹借蓝妹妹名（串名接受）。
+        assertEquals("别惹我", byProd.getValue(956010001).name)
+        assertEquals("蓝妹妹·脸部 001", byProd.getValue(974010001).name)
+        // 表情借供体名并替换角色前缀。
+        assertEquals("超级蓝妹妹笑哈哈1", byProd.getValue(985240000).name)
+        // 蓝妹妹（skin 10）借名后仍无供体名的生成名从 10-0038 起。
+        assertEquals("蓝妹妹装扮 10-0038",
             items.first { it.category == 19 && it.name.startsWith("蓝妹妹装扮") }.name)
         // 套装/幻影补译抽查。
         assertEquals("金玉套装", items.first { it.name == "金玉套装" }.name)

@@ -31,6 +31,17 @@ object LocalChineseNames {
                 }
             }
     }
+    // 克隆装扮/表情借供体官方名（用户批准，串名接受）：按
+    // (category, target_char_id, param) 对照供体角色同部位官方名落表；
+    // 装扮原样借，表情已替换角色前缀。官方/Fish 表未覆盖的 5213 条靠它补齐。
+    private val donorItemNames: Map<Int, String> by lazy {
+        requireNotNull(javaClass.getResourceAsStream("/localization/zh-CN-donor-item-names.tsv"))
+            .bufferedReader(Charsets.UTF_8).useLines { lines ->
+                lines.filter { '\t' in it && !it.startsWith("#") }.associate {
+                    it.substringBefore('\t').toInt() to it.substringAfter('\t')
+                }
+            }
+    }
     private val names: Map<String, String> by lazy {
         listOf("zh-CN-item-names.tsv", "zh-CN-shop-names.tsv").flatMap { file ->
             requireNotNull(javaClass.getResourceAsStream("/localization/$file"))
@@ -61,6 +72,7 @@ object LocalChineseNames {
         if (itemId == 2082 && category == 16) return "蓝妹妹使用权"
         officialItemNames[itemId]?.let { return it }
         fishItemNames[itemId]?.let { return it }
+        donorItemNames[itemId]?.let { return it }
         names[original]?.let { return it }
         Regex("(?:角色装饰 |CharDeco(?:Adj)? )([A-G])(\\d+)").matchEntire(original)?.let {
             val part = mapOf("A" to "头饰", "B" to "面饰", "C" to "服装", "D" to "背饰", "E" to "翅膀", "F" to "角色饰品", "G" to "角色特效").getValue(it.groupValues[1])
