@@ -259,11 +259,16 @@ class ChineseNamesTest {
         val byProd = items.associateBy { it.prodId }
         // 角色装扮按角色译名：Ike Avatar 10-0001 → 小乖装扮 10-0001。
         assertEquals("小乖装扮 10-0001", byProd.getValue(956010001).name)
-        assertEquals("蓝妹妹装扮 10-0001",
+        // 蓝妹妹（skin 10）前几件已有 Fish 官方名，生成名从 10-0004 起。
+        assertEquals("蓝妹妹装扮 10-0004",
             items.first { it.category == 19 && it.name.startsWith("蓝妹妹装扮") }.name)
         // 套装/幻影补译抽查。
         assertEquals("金玉套装", items.first { it.name == "金玉套装" }.name)
         assertEquals("基础幻影", items.first { it.name == "基础幻影" }.name)
         assertEquals("段位装饰 S001", items.first { it.name == "段位装饰 S001" }.name)
+        // Fish local_extra_items 官方名对照（zh-CN-fish-item-names.tsv，3670 条）：
+        // 背景 002、 小乖装扮 10-0002 不再是生成名。
+        assertEquals("古老的院子", byProd.getValue(910100002).name)
+        assertEquals("我爱纳豆", byProd.getValue(956010002).name)
     }
 }

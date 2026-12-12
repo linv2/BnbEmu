@@ -20,6 +20,17 @@ object LocalChineseNames {
                 }
             }
     }
+    // Fish PopTag2010 local_extra_items.tsv 的官方名，按
+    // (category, skin_id, target_char_id, param) 对照到本服 item_id 后落表；
+    // 官方表（zh-CN-official-item-names）未覆盖的 3670 条靠它补齐。
+    private val fishItemNames: Map<Int, String> by lazy {
+        requireNotNull(javaClass.getResourceAsStream("/localization/zh-CN-fish-item-names.tsv"))
+            .bufferedReader(Charsets.UTF_8).useLines { lines ->
+                lines.filter { '\t' in it && !it.startsWith("#") }.associate {
+                    it.substringBefore('\t').toInt() to it.substringAfter('\t')
+                }
+            }
+    }
     private val names: Map<String, String> by lazy {
         listOf("zh-CN-item-names.tsv", "zh-CN-shop-names.tsv").flatMap { file ->
             requireNotNull(javaClass.getResourceAsStream("/localization/$file"))
@@ -49,6 +60,7 @@ object LocalChineseNames {
         // same numeric id identifies an unrelated butterfly decoration.
         if (itemId == 2082 && category == 16) return "蓝妹妹使用权"
         officialItemNames[itemId]?.let { return it }
+        fishItemNames[itemId]?.let { return it }
         names[original]?.let { return it }
         Regex("(?:角色装饰 |CharDeco(?:Adj)? )([A-G])(\\d+)").matchEntire(original)?.let {
             val part = mapOf("A" to "头饰", "B" to "面饰", "C" to "服装", "D" to "背饰", "E" to "翅膀", "F" to "角色饰品", "G" to "角色特效").getValue(it.groupValues[1])
