@@ -103,6 +103,8 @@ data class ShopItemEntry(
     val desc: String = "",
     val tail: ShopItemTail = ShopItemTail.DEFAULT_ACTIVE,
 ) {
+    /** 数据源原始 prod_id（下发时 prodId 已重编号为顺序号，套装表仍按原始号引用）。不编码、不参与相等比较。 */
+    var origProdId: Int = prodId
     val price: Int get() = tail.price1
 
     val currency: ShopCurrency
@@ -303,20 +305,51 @@ object ShopCatalogData {
     }
 
     /**
-     * 下发的商城目录：基础表套 PopTag 中文名 overlay（只换 name，不动价格/数量/结构）。
+     * 下发的商城目录：基础表套 PopTag 中文名 overlay，并做目录包瘦身。
+     *
+     * 瘦身背景：商品扩到 12054 件后 op 65 压缩块 155844B，超过客户端收包缓冲
+     * 0x1FFFE=131070B（CClientSocket 构造 FUN_0064c29c）。三招压回上限内：
+     * 1. 按 (category, name, desc, itemId) 排序——同类同名相邻，deflate 匹配更长；
+     *    客户端展示顺序由 tail.sortOrder 决定，数组顺序不影响分桶。
+     * 2. prodId 重编号为 1..N 顺序号——原始 9 位号熵高，顺序号高位字节恒定；
+     *    prodId 只在目录/购买请求/套装映射内使用，映射同步翻译（见
+     *    [wireProdId] 与 ShopPackageData.mapEntries），原始号存 [ShopItemEntry.origProdId]。
+     * 3. 精简 desc：cat3 表情 desc 与英文原名相同（非资源路径，中文名已下发）；
+     *    `Item/` 前缀与 Icon/Set_defaulticon 是通用资源名，op 60 定义表已有同名，
+     *    图标由定义表 skin/param 定位；cat18 名牌 desc（IDDeco/IDDeco_Cxxx）与
+     *    定义表图标名（Icon/ItemIDdeco_Cxxx）重复。cat19/12 的具体资源路径 desc 保留。
      * 原始英文表仍由 [loadBaseItems] 提供（buildBlock 往返基准用它）。
      */
     val DEFAULT_ITEMS: List<ShopItemEntry> by lazy {
-        loadBaseItems().map {
-            it.copy(name = LocalChineseNames.item(it.name, it.desc, it.category, it.itemId))
-        }
+        loadBaseItems()
+            .map {
+                it.copy(
+                    name = LocalChineseNames.item(it.name, it.desc, it.category, it.itemId),
+                    desc = if (it.category == 3 || it.category == 18 ||
+                        it.desc.startsWith("Item/") || it.desc == "Icon/Set_defaulticon"
+                    ) "" else it.desc,
+                )
+            }
+            .sortedWith(compareBy({ it.category }, { it.name }, { it.desc }, { it.itemId }))
+            .mapIndexed { idx, item -> item.copy(prodId = idx + 1).also { it.origProdId = item.prodId } }
     }
 
     private val byProdId: Map<Int, ShopItemEntry> by lazy {
         DEFAULT_ITEMS.associateBy { it.prodId }
     }
 
+    private val byOrigProdId: Map<Int, ShopItemEntry> by lazy {
+        DEFAULT_ITEMS.associateBy { it.origProdId }
+    }
+
+    /** 按下发顺序号查商品（购买请求 op 267 带的就是这个号）。 */
     fun findByProdId(prodId: Int): ShopItemEntry? = byProdId[prodId]
+
+    /** 按数据源原始 prod_id 查商品（套装表/内部逻辑用）。 */
+    fun findByOrigProdId(origProdId: Int): ShopItemEntry? = byOrigProdId[origProdId]
+
+    /** 原始 prod_id → 下发顺序号（套装映射 op 66 翻译用）；未知号原样返回。 */
+    fun wireProdId(origProdId: Int): Int = byOrigProdId[origProdId]?.prodId ?: origProdId
 
     fun adler32Zero(data: ByteArray, offset: Int, length: Int): Int =
         Adler32.computeZero(data, offset, length)

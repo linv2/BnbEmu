@@ -32,8 +32,15 @@ object ShopPackageData {
     private val byProdId: Map<Int, ShopPackageDef> by lazy { packages.associateBy { it.prodId } }
 
     val mapEntries: List<PackageMapEntry> by lazy {
+        // op 66 里的号必须与 op 65 目录下发的 prodId 一致：目录已重编号为顺序号，
+        // 套装表存的是原始 prod_id，这里统一翻译（见 ShopCatalogData.wireProdId）。
         packages.flatMap { pkg ->
-            pkg.memberProdIds.map { memberProdId -> PackageMapEntry(pkg.prodId, memberProdId) }
+            pkg.memberProdIds.map { memberProdId ->
+                PackageMapEntry(
+                    ShopCatalogData.wireProdId(pkg.prodId),
+                    ShopCatalogData.wireProdId(memberProdId),
+                )
+            }
         }
     }
 

@@ -116,7 +116,8 @@ object PlayerService {
 
     /** 按商城目录条目执行完整购买（支持套装展开、校验持有/堆叠上限、扣除 Lucci/Cash、写入或累加背包）。 */
     fun purchaseCatalogItem(userId: Int, entry: ShopItemEntry): PurchaseResult {
-        val pkg = ShopPackageData.findByProdId(entry.prodId)
+        // 目录 prodId 已重编号为顺序号，套装表按原始 prod_id 索引
+        val pkg = ShopPackageData.findByProdId(entry.origProdId)
         if (pkg != null) {
             return purchasePackage(userId, entry, pkg)
         }

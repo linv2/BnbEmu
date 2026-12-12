@@ -225,11 +225,11 @@ class ChineseNamesTest {
         val items = ShopCatalogData.DEFAULT_ITEMS
         // 商品 7079 + 装扮克隆 2707 + 表情克隆 2268 = 12054（shop_catalog.json）。
         assertEquals(12054, items.size)
-        val byProd = items.associateBy { it.prodId }
+        val byProd = items.associateBy { it.origProdId }
         // 2082 蓝妹妹进阶卡：商城名按 itemId 走官方译名；价格/数量与基础表一致。
         val base = ShopCatalogData.loadBaseItems().associateBy { it.prodId }
         for (e in items) {
-            val b = base.getValue(e.prodId)
+            val b = base.getValue(e.origProdId)
             assertEquals(b.price, e.price, "prodId=${e.prodId} 价格不动")
             assertEquals(b.count, e.count, "prodId=${e.prodId} 数量不动")
             assertEquals(b.itemId, e.itemId)
@@ -256,7 +256,7 @@ class ChineseNamesTest {
             assertTrue(!generic.matches(e.name),
                 "prodId=${e.prodId} 商城名不应是通用兜底: ${e.name}")
         }
-        val byProd = items.associateBy { it.prodId }
+        val byProd = items.associateBy { it.origProdId }
         // 克隆装扮借供体官方名（zh-CN-donor-item-names.tsv，5213 条）：
         // Ike Avatar 10-0001 借宝宝同部位官方名“别惹我”；超级蓝妹妹借蓝妹妹名（串名接受）。
         assertEquals("别惹我", byProd.getValue(956010001).name)

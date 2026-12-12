@@ -687,31 +687,37 @@ class ShopTest {
         assertEquals(166, bnbemu.data.ShopPackageData.mapEntries.size, "应包含 166 条 op 66 映射")
 
         for (pkg in packages) {
-            val catalogEntry = ShopCatalogData.findByProdId(pkg.prodId)
+            val catalogEntry = ShopCatalogData.findByOrigProdId(pkg.prodId)
             assertNotNull(catalogEntry, "套装 ${pkg.prodId} (${pkg.name}) 必须在商城目录中")
             for (memberProdId in pkg.memberProdIds) {
                 assertNotNull(
-                    ShopCatalogData.findByProdId(memberProdId),
+                    ShopCatalogData.findByOrigProdId(memberProdId),
                     "套装 ${pkg.name} 的子商品 $memberProdId 必须在商城目录中"
                 )
             }
         }
 
+        // op 66 映射里的号必须是目录下发的顺序号（客户端按此查目录展开套装）
+        for (entry in bnbemu.data.ShopPackageData.mapEntries) {
+            assertNotNull(ShopCatalogData.findByProdId(entry.packageItemId), "op66 套装号 ${entry.packageItemId} 不在目录")
+            assertNotNull(ShopCatalogData.findByProdId(entry.memberItemId), "op66 子商品号 ${entry.memberItemId} 不在目录")
+        }
+
         // 验证 15 个战斗消耗品 + 1 个背包扩容均可查表且定义完整
         val supplyProdIds = (91_000_001..91_000_016).toList()
         for (pid in supplyProdIds) {
-            val entry = ShopCatalogData.findByProdId(pid)
+            val entry = ShopCatalogData.findByOrigProdId(pid)
             assertNotNull(entry, "缺少商品 $pid")
             assertNotNull(bnbemu.data.ItemDefCatalog.find(entry!!.itemId), "缺少物品定义 ${entry.itemId}")
         }
 
         // 购买套装应展开所有子商品；重复购买纯外观套装报 ALREADY_OWNED
         val user = PlayerService.registerProfile(PlayerProfile(9902, "pkg_tester", "tester", lucci = 1_000_000))
-        val setEntry = ShopCatalogData.findByProdId(92_004_014)!! // Golden Jade Set (3 items)
+        val setEntry = ShopCatalogData.findByOrigProdId(92_004_014)!! // Golden Jade Set (3 items)
         val pkgRes = PlayerService.purchaseCatalogItem(user.userId, setEntry)
         assertEquals(bnbemu.service.PurchaseStatus.SUCCESS, pkgRes.status)
         assertEquals(1_000_000 - setEntry.price, user.lucci)
-        val pkgDef = bnbemu.data.ShopPackageData.findByProdId(setEntry.prodId)!!
+        val pkgDef = bnbemu.data.ShopPackageData.findByProdId(setEntry.origProdId)!!
         assertTrue(pkgDef.memberItemIds.all { mid -> user.items.any { it.itemId == mid } })
         assertEquals(
             bnbemu.service.PurchaseStatus.ALREADY_OWNED,
@@ -719,12 +725,12 @@ class ShopTest {
         )
 
         // 购买战斗消耗品（针 x10）可堆叠；购买背包扩容（20069）不可重复购买
-        val needle = ShopCatalogData.findByProdId(91_000_001)!!
+        val needle = ShopCatalogData.findByOrigProdId(91_000_001)!!
         assertEquals(bnbemu.service.PurchaseStatus.SUCCESS, PlayerService.purchaseCatalogItem(user.userId, needle).status)
         assertEquals(bnbemu.service.PurchaseStatus.SUCCESS, PlayerService.purchaseCatalogItem(user.userId, needle).status)
         assertEquals(20, user.items.first { it.itemId == needle.itemId }.count)
 
-        val bag = ShopCatalogData.findByProdId(91_000_015)!!
+        val bag = ShopCatalogData.findByOrigProdId(91_000_015)!!
         assertEquals(bnbemu.service.PurchaseStatus.SUCCESS, PlayerService.purchaseCatalogItem(user.userId, bag).status)
         assertEquals(bnbemu.service.PurchaseStatus.ALREADY_OWNED, PlayerService.purchaseCatalogItem(user.userId, bag).status)
     }
