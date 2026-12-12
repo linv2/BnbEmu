@@ -118,12 +118,15 @@ class MapCatalogTest {
     }
 
     @Test
-    fun `EN 本地 fx 下标与抓包及真机样本一致`() {
-        // op112 themeId 是 EN 客户端 fx.idd Map/* 下标：抓包 Cemetery04=29；
-        // 2026-12-12 真机 Factory07 请求 theme=148（扩充表 sort_order）弹无效地图，
-        // EN 本地 Factory07=49、第 148 条是 Rabbit01。
-        assertEquals(29, MapCatalog.enFxThemeId("Cemetery04"))
-        assertEquals(49, MapCatalog.enFxThemeId("Factory07"))
-        assertNull(MapCatalog.enFxThemeId("NoSuchMap99"))
+    fun `客户端本地 fx 下标与抓包及真机样本一致`() {
+        // op112 themeId 是客户端 fx.idd Map/* 下标。客户端 fx 已与 Fish
+        // PopTag2010 对齐（Map 173→298 条）：前 67 条下标不变，抓包
+        // Cemetery04=29、Factory07=49 仍成立；其后整体后移，2026-12-12
+        // 真机 Village10 按 EN 下标 166 下发弹无效地图，Fish 本地应为 285。
+        assertEquals(29, MapCatalog.clientFxThemeId("Cemetery04"))
+        assertEquals(49, MapCatalog.clientFxThemeId("Factory07"))
+        assertEquals(285, MapCatalog.clientFxThemeId("Village10"))
+        assertEquals(291, MapCatalog.clientFxThemeId("Wriggle05"))
+        assertNull(MapCatalog.clientFxThemeId("NoSuchMap99"))
     }
 }

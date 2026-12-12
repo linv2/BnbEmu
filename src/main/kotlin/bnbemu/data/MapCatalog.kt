@@ -124,18 +124,22 @@ object MapCatalog {
     fun spawnPermutation(mapId: Int, rng: Random = Random.Default): IntArray =
         (0 until spawnCount(mapId)).shuffled(rng).toIntArray()
 
-    // EN v18 客户端 fx.idd 内 Map/* 条目顺序（173 条，字母序）：op112 的 themeId
+    // 客户端 fx.idd 内 Map/* 条目顺序（298 条，字母序）：op112 的 themeId
     // 实际是这张本地表的下标，客户端拿 CPlayMapInfoList[themeId] 的条目名与
     // mapName 做前缀比对，不过就弹 InvalidMapReturnToLobby（CA.exe 0x51F29C，
     // 结论 ~/workspace/rea/invalid-map-findings.md）。扩充地图表（op210 下发
-    // 924 条）的 sort_order 是扩充集下标，与 EN 本地下标无一相等，不能直接回声。
-    private val enFxMapOrder: List<String> by lazy {
-        DataResource.text("data/en_fx_map_order.txt").lines().map { it.trim() }.filter { it.isNotEmpty() }
+    // 924 条）的 sort_order 是扩充集下标，与本地下标无一相等，不能直接回声。
+    // 客户端 fx 已与 Fish PopTag2010 完整包对齐（Map 173→298 条，新增 Kart/
+    // MonRobot/MonSeal/MonTurtle/MonUnlimited/Tomb/Zombie 共 125 条），顺序表
+    // 随之换 Fish 版：Village10 下标 166（EN）→285（Fish），2026-12-12 真机
+    // 按 EN 下标下发弹无效地图复发后修正。前 67 条（Bonus..Ice）下标不变。
+    private val clientFxMapOrder: List<String> by lazy {
+        DataResource.text("data/client_fx_map_order.txt").lines().map { it.trim() }.filter { it.isNotEmpty() }
     }
 
-    /** 地图名 → EN 客户端本地 fx 下标（op112 themeId）；本地无此图返回 null。 */
-    fun enFxThemeId(mapName: String): Int? =
-        enFxMapOrder.indexOf(mapName).takeIf { it >= 0 }
+    /** 地图名 → 客户端本地 fx 下标（op112 themeId）；本地无此图返回 null。 */
+    fun clientFxThemeId(mapName: String): Int? =
+        clientFxMapOrder.indexOf(mapName).takeIf { it >= 0 }
 
     private fun loadAll(): Map<String, MapTemplate> {
         val names = listNames()

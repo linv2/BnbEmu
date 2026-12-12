@@ -114,10 +114,11 @@ val StartGameReq = PKTHandler { c ->
     }
 
     val mapName = MapCatalog.ref(effectiveMapId)?.name ?: FALLBACK_MAP_NAME
-    // op112 themeId 须是 EN 客户端本地 fx Map 下标（客户端按此下标取条目名与
-    // mapName 前缀比对），不能回声请求里的扩充表 sort_order，否则弹无效地图。
-    val clientThemeId = MapCatalog.enFxThemeId(mapName) ?: run {
-        Logger.warn("[StartGame] 地图 $mapName 不在 EN 客户端本地表，op112 themeId 回退请求值 $effectiveThemeId（客户端可能弹无效地图）")
+    // op112 themeId 须是客户端本地 fx Map 下标（Fish 对齐后 298 条，客户端按此
+    // 下标取条目名与 mapName 前缀比对），不能回声请求里的扩充表 sort_order，
+    // 否则弹无效地图。
+    val clientThemeId = MapCatalog.clientFxThemeId(mapName) ?: run {
+        Logger.warn("[StartGame] 地图 $mapName 不在客户端本地表，op112 themeId 回退请求值 $effectiveThemeId（客户端可能弹无效地图）")
         effectiveThemeId
     }
     Logger.info("StartGame. mapId: $effectiveMapId, mapName: $mapName, mode=${room.mode}, clientThemeId=$clientThemeId")
