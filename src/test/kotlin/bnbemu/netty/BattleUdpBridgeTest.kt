@@ -175,4 +175,16 @@ class BattleUdpBridgeTest {
         assertFalse(BattleUdpBridge.sendHumanCrossProbes(battle))
         assertNull(bridge.readOutbound<DatagramPacket>())
     }
+
+    @Test
+    fun `nat fallback is on until a human battle frame arrives`() {
+        // 开局重置后从未收到真人局内帧：需要 3839 兜底补发 Bot 帧
+        BattleUdpBridge.resetBattleLogFlags()
+        assertTrue(BattleUdpBridge.needsNatFallback(nowMs = 100_000L))
+        // 收到真人局内帧后关闭兜底，5 秒内不再补发
+        BattleUdpBridge.noteHumanBattleFrame(nowMs = 100_000L)
+        assertFalse(BattleUdpBridge.needsNatFallback(nowMs = 104_999L))
+        // 局内帧断流超过 5 秒重新开启兜底
+        assertTrue(BattleUdpBridge.needsNatFallback(nowMs = 105_001L))
+    }
 }

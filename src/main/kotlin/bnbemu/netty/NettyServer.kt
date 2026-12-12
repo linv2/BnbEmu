@@ -158,6 +158,12 @@ fun ChannelGroup.BC(packet: PKT, exclude: Channel? = null) {
 object HandlerRouterUDP : SimpleChannelInboundHandler<DatagramPacket>() {
     const val crcLenUDP = 1
 
+    override fun channelActive(ctx: ChannelHandlerContext) {
+        // 3839 握手通道登记为 Bot 帧 NAT 兜底出口（见 BattleUdpBridge.needsNatFallback）
+        BattleUdpBridge.registerHandshakeChannel(ctx.channel())
+        super.channelActive(ctx)
+    }
+
     /** 多房间共存：UDP 握手探测投递给所有正在进行对局的房间。 */
     private fun probeAllBattles(sender: InetSocketAddress) {
         // 3839 握手探测：只唤醒发包人所在房间的 Bot（此前唤醒所有房间的 Bot，

@@ -247,6 +247,39 @@ object BattleUdpBridge : SimpleChannelInboundHandler<DatagramPacket>() {
 
     private val loggedFirstRecv = AtomicBoolean(false)
     private val loggedFirstSend = AtomicBoolean(false)
+    private val loggedNatFallback = AtomicBoolean(false)
+
+    /** 3839 握手通道（客户端 NAT 映射的回程端口），局内帧不通时 Bot 帧的兜底出口。 */
+    @Volatile
+    private var handshakeChannel: Channel? = null
+
+    /** 最近一次收到真人局内帧（3840+）的时刻；0 = 本局从未收到。 */
+    @Volatile
+    var lastHumanBattleFrameAtMs: Long = 0L
+        private set
+
+    fun registerHandshakeChannel(ch: Channel) {
+        handshakeChannel = ch
+    }
+
+    /**
+     * 是否需要 NAT 兜底：开局后真人局内帧迟迟不来（2026-12-12 实测：3839 握手
+     * 正常学到端点，但 3840+ 一帧未到，Bot 移动帧从 3840+slot 发出被客户端
+     * NAT/代理丢弃，Bot 看起来站着不动），此时 Bot 探测/移动帧同时从 3839
+     * 握手端口补发一份——那是客户端主动发过包、NAT 映射必然放行的回程端口，
+     * 客户端接收侧有按来源现建对端连接的路径（见 human-move-send-findings §6）。
+     */
+    fun needsNatFallback(nowMs: Long = System.currentTimeMillis()): Boolean =
+        lastHumanBattleFrameAtMs == 0L || nowMs - lastHumanBattleFrameAtMs > NAT_FALLBACK_STALE_MS
+
+    private fun sendViaHandshakeFallback(bytes: ByteArray, addr: InetSocketAddress) {
+        if (!needsNatFallback()) return
+        val ch = handshakeChannel?.takeIf { it.isActive } ?: return
+        if (loggedNatFallback.compareAndSet(false, true)) {
+            Logger.warn("[BattleUDP] 真人局内帧未达，Bot 帧同时从 3839 握手端口兜底补发 -> $addr")
+        }
+        ch.writeAndFlush(DatagramPacket(Unpooled.wrappedBuffer(bytes.copyOf()), addr))
+    }
 
     override fun channelActive(ctx: ChannelHandlerContext) {
         val ch = ctx.channel()
@@ -277,7 +310,16 @@ object BattleUdpBridge : SimpleChannelInboundHandler<DatagramPacket>() {
     fun resetBattleLogFlags() {
         loggedFirstRecv.set(false)
         loggedFirstSend.set(false)
+        loggedNatFallback.set(false)
+        lastHumanBattleFrameAtMs = 0L
     }
+
+    /** 真人局内帧（3840+）到达时调用，关闭 NAT 兜底补发。 */
+    fun noteHumanBattleFrame(nowMs: Long = System.currentTimeMillis()) {
+        lastHumanBattleFrameAtMs = nowMs
+    }
+
+    private const val NAT_FALLBACK_STALE_MS = 5_000L
 
     /** 记录或更新真人客户端的局内 UDP 地址（可由 3839 握手包或 3840+ 局内包触发）。 */
     fun learnHumanEndpoint(sender: InetSocketAddress, source: String, userId: Int? = null) {
@@ -345,6 +387,7 @@ object BattleUdpBridge : SimpleChannelInboundHandler<DatagramPacket>() {
                 endpointsByUserId[actor.userId] = sender
             }
         }
+        noteHumanBattleFrame()
         learnHumanEndpoint(sender, "udp${localPort ?: DEFAULT_BATTLE_UDP_PORT}")
         if (loggedFirstRecv.compareAndSet(false, true)) {
             Logger.info("[BattleUDP] 收到首帧真人局内 UDP: from=$sender localPort=$localPort frames=${frames.size} first=${frames.first()}")
@@ -431,6 +474,7 @@ object BattleUdpBridge : SimpleChannelInboundHandler<DatagramPacket>() {
         val addr = target ?: return false
         val bytes = BattleUdpCodec.encodeProbeFrame(slotId)
         ch.writeAndFlush(DatagramPacket(Unpooled.wrappedBuffer(bytes), addr))
+        sendViaHandshakeFallback(bytes, addr)
         return true
     }
 
@@ -469,6 +513,7 @@ object BattleUdpBridge : SimpleChannelInboundHandler<DatagramPacket>() {
             Logger.info("[BattleUDP] 发出首帧 Bot Move: slot=$slotId fromPort=$fromPort -> $addr pos=($posX,$posY) action=$action seq=$seq")
         }
         ch.writeAndFlush(DatagramPacket(Unpooled.wrappedBuffer(bytes), addr))
+        sendViaHandshakeFallback(bytes, addr)
         return true
     }
 
