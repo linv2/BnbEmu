@@ -731,20 +731,25 @@ class ShopTest {
 
     @Test
     fun testEveryPanelCharacterHasAvatarItems() {
-        // 客户端商城分桶 (0x670566) 对 cat19 装扮要求 item_def.skin_id == 所选角色，
-        // Emotion 子页 (大类3/子类3) 是纯 cat19 (target 1/5)。选角面板 27 个角色
-        // (0..19, 24..29, 31) 此前只有 13 个有装扮，其余选角后列表不联动、Emotion 为空。
-        val defs = bnbemu.data.ItemDefCatalog.DEFAULT_ITEMS
-            .filter { it.category == 19 }
-            .associateBy { it.itemId }
+        // 客户端商城分桶 (0x670566) 对 cat3/cat19 要求 item_def.skin_id == 所选角色。
+        // Face 子页 (大类3/子类3) 是纯 cat19 (target 1/5)；Emotes 子页 (子类6)
+        // 只装 cat3 表情商品，此前目录 cat3 商品为 0 故恒空。选角面板 27 个角色
+        // (0..19, 24..29, 31) 每人都要有装扮与表情。
+        // 用原始表：DEFAULT_ITEMS 下发时会把 cat3 的 skin 改写成当前角色。
+        val defs = bnbemu.data.ItemDefCatalog.loadBaseItems().associateBy { it.itemId }
         val shopAvatar = ShopCatalogData.DEFAULT_ITEMS.filter { it.category == 19 }
+        val shopEmotes = ShopCatalogData.DEFAULT_ITEMS.filter { it.category == 3 }
         val panelChars = (0..19) + (24..29) + 31
         for (char in panelChars) {
             val mine = shopAvatar.filter { defs[it.itemId]?.skinId == char }
             assertTrue(mine.isNotEmpty(), "角色 $char 无 cat19 装扮，商城列表不联动")
             assertTrue(
                 mine.any { defs[it.itemId]?.targetCharId in setOf(1, 5) },
-                "角色 $char Emotion 子页 (target 1/5) 为空"
+                "角色 $char Face 子页 (target 1/5) 为空"
+            )
+            assertTrue(
+                shopEmotes.any { defs[it.itemId]?.skinId == char },
+                "角色 $char Emotes 子页 (cat3) 为空"
             )
         }
     }

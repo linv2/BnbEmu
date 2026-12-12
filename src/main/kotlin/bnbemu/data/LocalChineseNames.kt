@@ -60,6 +60,11 @@ object LocalChineseNames {
             val who = characterNames[it.groupValues[1]] ?: it.groupValues[1]
             return "${who}装扮 ${it.groupValues[2]}"
         }
+        // 表情 "<角色> Emotion T-P"（商城 cat 3，Emotes 子页大类3/子类6）。
+        Regex("([A-Za-z]+) Emotion (\\d+-\\d+)").matchEntire(original)?.let {
+            val who = characterNames[it.groupValues[1]] ?: it.groupValues[1]
+            return "${who}表情 ${it.groupValues[2]}"
+        }
         if (original.any { it in '\u3400'..'\u9fff' }) return original
         val patterns = listOf(
             "Bomb " to "水泡 ", "Bomb" to "水泡 ", "CharDecoAdj " to "角色装饰 ",

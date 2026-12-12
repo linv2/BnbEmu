@@ -193,8 +193,8 @@ class ChineseNamesTest {
     @Test
     fun `物品定义 desc 换中文且 name 资源路径不动`() {
         val items = ItemDefCatalog.DEFAULT_ITEMS
-        // 物品定义 7329 + 商城角色联动补齐 2707 条装扮克隆 = 10036（item_def.json）。
-        assertEquals(10036, items.size)
+        // 物品定义 7329 + 装扮克隆 2707 + 表情克隆 2268 = 12304（item_def.json）。
+        assertEquals(12304, items.size)
         // desc 一律非空（原表 desc 为空的条目会由 LocalChineseNames 按类别兜底命名）。
         assertTrue(items.all { it.desc.isNotBlank() }, "desc 不可为空")
         // name 是资源路径，不动。
@@ -223,8 +223,8 @@ class ChineseNamesTest {
     @Test
     fun `商城中文名抽查且价格数量不动`() {
         val items = ShopCatalogData.DEFAULT_ITEMS
-        // 商品 7079 + 商城角色联动补齐 2707 条装扮克隆 = 9786（shop_catalog.json）。
-        assertEquals(9786, items.size)
+        // 商品 7079 + 装扮克隆 2707 + 表情克隆 2268 = 12054（shop_catalog.json）。
+        assertEquals(12054, items.size)
         val byProd = items.associateBy { it.prodId }
         // 2082 蓝妹妹进阶卡：商城名按 itemId 走官方译名；价格/数量与基础表一致。
         val base = ShopCatalogData.loadBaseItems().associateBy { it.prodId }
