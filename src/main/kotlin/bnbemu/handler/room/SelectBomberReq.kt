@@ -43,10 +43,17 @@ val SelectBomberReq = PKTHandler { c ->
     //    ② 在**未打补丁**的客户端上取的是 `CUDI_bomber & 7`（25 → 1），
     //    无条件写就会把 char 命令/进阶卡设出来的角色洗回低位角色；打完
     //    tools/patch_char_mask.py 的掩码补丁后它报的是真实 id（0..31），这里只做幂等判断。
-    if (player != null && slotIdx == 0 && player.bomber != effectiveBomber) {
+    val room = c.room
+    // 只保存「自己的真人槽」的选角：旧逻辑只认 slot 0，加入房间坐在
+    // 非 0 槽时选的超级角色不落库，下次建房就变回旧角色。房主给 AI/Bot
+    // 槽换角（occupant 非本人）不写自己档案；不在房间（大厅选角）照常保存。
+    val targetSlot = room?.slots?.getOrNull(slotIdx)
+    val isOwnSlot = room == null || (targetSlot != null &&
+        targetSlot.humanClient === c &&
+        (player == null || targetSlot.humanUserId == player.userId))
+    if (player != null && isOwnSlot && effectiveBomber in 0..31 && player.bomber != effectiveBomber) {
         PlayerService.selectBomber(player.userId, effectiveBomber)
     }
-    val room = c.room
     room?.slots?.getOrNull(slotIdx)?.bomber = effectiveBomber
 
     val pkt = SlotBomber(slotIdx, effectiveBomber)

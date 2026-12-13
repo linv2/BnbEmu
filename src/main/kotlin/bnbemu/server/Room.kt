@@ -283,9 +283,9 @@ class Room(
     }
 
     private fun resolveAndSaveHumanBomber(player: PlayerProfile, requestedBombers: List<Int>): Int {
-        val requestedBomber = requestedBombers.firstOrNull() ?: player.bomber
-        val chosenBomber = if (requestedBomber in 0..15) requestedBomber else player.bomber
-        val effectiveBomber = CharacterRules.resolveEffectiveBomber(chosenBomber, player)
+        // 建房包 bombers 表达不了 16..31 超级/隐藏角色（恒报本地默认值），
+        // 不能把已保存的超级角色洗掉，见 CharacterRules.resolveRoomEntryBomber。
+        val effectiveBomber = CharacterRules.resolveRoomEntryBomber(requestedBombers.firstOrNull(), player)
         PlayerService.selectBomber(player.userId, effectiveBomber)
         return effectiveBomber
     }
@@ -334,9 +334,15 @@ class Room(
             val previousColor = slot.color.toInt() and SLOT_COLOR_MASK
             val requested = requestedBombers.getOrNull(indexInGroup)
                 ?: requestedBombers.firstOrNull()
-                ?: player.bomber
-            val chosen = if (requested in 0..15) requested else player.bomber
-            val effective = CharacterRules.resolveEffectiveBomber(chosen, player)
+            // 同建房：加入包 bombers 表达不了超级/隐藏角色，第一本地玩家
+            // 保留档案里的 16..31，不被上报的默认值洗掉；其余本地玩家按上报。
+            val effective = if (indexInGroup == 0) {
+                CharacterRules.resolveRoomEntryBomber(requested, player)
+            } else if (requested != null && requested in 0..31) {
+                CharacterRules.resolveEffectiveBomber(requested, player)
+            } else {
+                CharacterRules.resolveEffectiveBomber(player.bomber, player)
+            }
             effectiveBombers += effective
 
             slot.assignHuman(player.userId, client)
@@ -412,13 +418,13 @@ class Room(
         }
 
         remainingClients.forEach { it.send(*packets.toTypedArray()) }
-        // 房内已无真人且无进行中对局：销毁房间（从大厅列表消失）。
-        // 覆盖最后离开者是非房主的情形——房主位虽已转交（FLAG_CHIEF），但 ownerUserId
-        // 不变，leaveToLobby/shouldDissolveAfter 的“房主离开”分支不会触发，旧逻辑会把
-        // 0 连接空房永久留在列表里。断线清理同样走这里。对局中离开时 battle != null，
-        // 仍保留到结算（dissolveAfterBattle 机制），不受影响。
-        if (remainingClients.isEmpty() && battle == null) {
-            Logger.info("[Room] 房内已无真人且无对局，房间解散 room=$sessionId slots=$released")
+        // 房内已无真实玩家（只剩 Bot/客户端 AI/空槽）：直接销毁房间，
+        // 不管是否在对局中。旧逻辑对局中离开保留到结算，但只剩客户端 AI
+        // 的对局没人驱动、永远结算不了，空房永久挂在大厅列表里
+        // （真机日志「玩家退回大厅，房间保留 剩余连接=0」，2026-12-13）。
+        // 仍有真人时保留房间（房主对局中离开的 dissolveAfterBattle 不变）。
+        if (slots.none { it.occupant is SlotOccupant.Human }) {
+            Logger.info("[Room] 房内已无真实玩家，房间直接销毁 room=$sessionId slots=$released")
             destroy()
             return released
         }
@@ -814,6 +820,14 @@ class Room(
         force: Boolean = false
     ): Boolean {
         assertInEventLoop()
+        // 无真实玩家（只剩 Bot/AI）：直接销毁，不回房、不留空房。
+        if (slots.none { it.occupant is SlotOccupant.Human }) {
+            battle?.destroy()
+            battle = null
+            Logger.info("[Room] 回房时房内已无真实玩家，房间直接销毁 room=$sessionId")
+            destroy()
+            return true
+        }
         // 创建者在对局中离开：本局结束时所有玩家直接回大厅，房间解散（不回房）。
         if (dissolveAfterBattle) {
             val clients = uniqueClients.toList()

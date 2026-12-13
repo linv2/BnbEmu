@@ -24,6 +24,24 @@ object CharacterRules {
         }
 
     /**
+     * 建房/加入房间时解析真人角色。
+     *
+     * 建房包（op 75）/加入包里的 bombers 是客户端本地槽位值，表达不了
+     * 16..31 的超级/隐藏角色：真机日志里档案已保存 31（超级宝宝）时，
+     * 每次建房仍上报 bombers=[5]。旧逻辑把 0..15 的上报值当权威并写回
+     * 档案，于是超级角色被洗成 5，下次建房角色就变了（2026-12-13）。
+     * 真正的换角走 op 87/op 73 并已先行落库，所以这里档案为 16..31 且
+     * 上报为 0..15 时保留档案值；上报本身是 16..31 时按上报生效。
+     */
+    fun resolveRoomEntryBomber(requestedBomber: Int?, profile: PlayerProfile): Int = when {
+        profile.bomber in 16..31 && (requestedBomber == null || requestedBomber in 0..15) ->
+            profile.bomber
+        requestedBomber != null && requestedBomber in 0..31 ->
+            resolveEffectiveBomber(requestedBomber, profile)
+        else -> resolveEffectiveBomber(profile.bomber, profile)
+    }
+
+    /**
      * 随机选角（协议哨兵 id 13）真随机：基础 8 角色均分，
      * 隐藏角色 30/31 各 2%（合计 4%），与官方「选随机小概率抽中隐藏」一致。
      * 此前 StartGameReq 把 13 写死成 Lucy，永远抽不到隐藏角色。

@@ -6,6 +6,7 @@ import bnbemu.handler.StageStateSyncReq
 import bnbemu.handler.ChatMsgReq
 import bnbemu.handler.lobby.CreateSessionReq
 import bnbemu.handler.lobby.RoomDetailInfoReq
+import bnbemu.handler.room.SelectBomberReq
 import bnbemu.handler.room.ShopToRoomReq
 import bnbemu.handler.shop.EnterShopReq
 import bnbemu.handler.user.ChangeEquipReq
@@ -14,6 +15,7 @@ import bnbemu.packet.ClientStage
 import bnbemu.server.FLAG_CHIEF
 import bnbemu.server.LobbyRooms
 import bnbemu.server.Room
+import bnbemu.server.bomber
 import bnbemu.server.state
 import bnbemu.service.PlayerService
 import bnbemu.service.player
@@ -50,10 +52,10 @@ class RoomLifecycleTest {
         Room.leave()
     }
 
-    private fun newClient(userId: Int = 9701, charName: String = "room_tester"): Pair<EmbeddedChannel, ClientSocket> {
+    private fun newClient(userId: Int = 9701, charName: String = "room_tester", bomber: Int = 0): Pair<EmbeddedChannel, ClientSocket> {
         val cs = ClientSocket()
         val ch = EmbeddedChannel(cs)
-        val user = PlayerService.registerProfile(PlayerProfile(userId = userId, username = "u$userId", charName = charName))
+        val user = PlayerService.registerProfile(PlayerProfile(userId = userId, username = "u$userId", charName = charName, bomber = bomber))
         cs.playerId = user.userId
         return ch to cs
     }
@@ -100,7 +102,7 @@ class RoomLifecycleTest {
     }
 
     @Test
-    fun `StageInitReq defers room dissolution when owner leaves during battle`() {
+    fun `StageInitReq destroys room immediately when last human leaves during battle`() {
         val (ch, cs) = newClient(9702)
         val (otherCh, otherCs) = newClient(9703, "other")
         try {
@@ -113,21 +115,17 @@ class RoomLifecycleTest {
             assertSame(room, Room.current, "其他连接发 op 78 不得销毁当前房间")
             assertFalse(battle.isDestroyed)
 
-            // 房主在对局中退回大厅：房间先保留，等本局结算
+            // 唯一真人在对局中退回大厅：只剩客户端 AI，直接销毁房间与对局，
+            // 不等永远不会来的结算（空房挂大厅列表，2026-12-13）。
             with(StageInitReq) { Unpooled.buffer().handle(cs) }
-            assertSame(room, Room.current, "对局中房主离开应先保留房间到结算")
-            assertTrue(room.dissolveAfterBattle)
-            assertFalse(battle.isDestroyed, "对局中房主离开不得立即打断对局")
+            assertNull(Room.byId(room.sessionId), "无真实玩家时房间必须直接销毁")
+            assertNull(Room.current, "无真实玩家时 Room.current 必须置空")
+            assertTrue(battle.isDestroyed, "无真实玩家时 BattleSession 必须被销毁")
             assertNull(room.slots[0].humanClient)
             assertEquals(ClientStage.Lobby.value, cs.stage)
-
-            // 结算回房阶段：房间解散并从大厅列表移除
-            assertTrue(room.backToRoom(force = true))
-            assertNull(Room.current, "结算后房间必须解散")
-            assertTrue(battle.isDestroyed, "结算后 BattleSession 必须被销毁")
             assertNull(
                 LobbyRooms.entries().firstOrNull { it.roomId == room.sessionId },
-                "结算后房间不得留在列表里成为无人房主的空房"
+                "房间不得留在列表里成为只剩 AI 的空房"
             )
         } finally {
             otherCh.finishAndReleaseAll()
@@ -245,14 +243,11 @@ class RoomLifecycleTest {
             assertSame(room, Room.current, "非房间成员连接断开不得销毁 Room")
             assertFalse(battle.isDestroyed)
 
-            // 房间成员连线断开：对局中先保留到结算，随后解散房间与战斗
+            // 唯一真人连线断开：只剩客户端 AI，直接销毁房间与战斗
             ch.finishAndReleaseAll()
-            assertSame(room, Room.current, "对局中断线应先保留房间到结算")
-            assertTrue(room.dissolveAfterBattle)
-            assertFalse(battle.isDestroyed)
-            assertTrue(room.backToRoom(force = true))
-            assertNull(Room.current, "结算后 Room.current 必须置空")
-            assertTrue(battle.isDestroyed, "结算后 BattleSession 必须被销毁")
+            assertNull(Room.byId(room.sessionId), "无真实玩家时房间必须直接销毁")
+            assertNull(Room.current, "无真实玩家时 Room.current 必须置空")
+            assertTrue(battle.isDestroyed, "无真实玩家时 BattleSession 必须被销毁")
             assertNull(room.slots[0].humanClient)
         } finally {
             if (loginCh.isOpen) loginCh.finishAndReleaseAll()
@@ -344,4 +339,30 @@ class RoomLifecycleTest {
             ch.finishAndReleaseAll()
         }
     }
+
+    @Test
+    fun `create room keeps saved super bomber and non chief slot select saves`() {
+        // 档案已保存超级宝宝 31，建房包上报本地默认值 5：槽位与档案都必须保持 31
+        val (ch, cs) = newClient(9718, "super_owner", bomber = 31)
+        val (guestCh, guestCs) = newClient(9719, "guest")
+        try {
+            with(CreateSessionReq) { Unpooled.wrappedBuffer(createSessionPayload("SuperRoom", bomber = 5)).handle(cs) }
+            val room = Room.current!!
+            assertEquals(31, room.slots[0].bomber.toInt(), "建房不得把超级宝宝洗成上报的默认值")
+            assertEquals(31, PlayerService.findByUserId(9718)?.bomber)
+
+            // 客人坐在非 0 槽选超级蓝妹妹 24：必须落库（旧逻辑只保存 slot 0）
+            val guestProfile = requireNotNull(guestCs.player)
+            room.post { room.joinHuman(guestProfile, guestCs, 1, listOf(5)) }
+            assertSame(guestCs, room.slots[1].humanClient)
+            val payload = byteArrayOf((1 xor 0x5A).toByte(), (24 xor 0x5A).toByte())
+            with(SelectBomberReq) { Unpooled.wrappedBuffer(payload).handle(guestCs) }
+            assertEquals(24, room.slots[1].bomber.toInt())
+            assertEquals(24, PlayerService.findByUserId(9719)?.bomber, "非 0 槽选角必须保存")
+        } finally {
+            guestCh.finishAndReleaseAll()
+            ch.finishAndReleaseAll()
+        }
+    }
 }
+

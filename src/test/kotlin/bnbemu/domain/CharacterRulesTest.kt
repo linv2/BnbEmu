@@ -25,6 +25,21 @@ class CharacterRulesTest {
     }
 
     @Test
+    fun `room entry keeps saved super bomber against default report`() {
+        // 真机：档案 31（超级宝宝），建房包恒报 bombers=[5]，不得洗掉
+        val super31 = PlayerProfile(userId = 1, username = "u1", charName = "c1", bomber = 31)
+        assertEquals(31, CharacterRules.resolveRoomEntryBomber(5, super31))
+        assertEquals(31, CharacterRules.resolveRoomEntryBomber(null, super31))
+        val super24 = PlayerProfile(userId = 2, username = "u2", charName = "c2", bomber = 24)
+        assertEquals(24, CharacterRules.resolveRoomEntryBomber(5, super24))
+        // 上报本身是超级角色时按上报生效；普通档案按上报生效
+        assertEquals(24, CharacterRules.resolveRoomEntryBomber(24, super31))
+        val normal = PlayerProfile(userId = 3, username = "u3", charName = "c3", bomber = 0)
+        assertEquals(5, CharacterRules.resolveRoomEntryBomber(5, normal))
+        assertEquals(31, CharacterRules.resolveRoomEntryBomber(31, normal))
+    }
+
+    @Test
     fun `rollRandomBomber only yields base pool or hidden`() {
         val rng = Random(42)
         val seen = (1..20000).map { CharacterRules.rollRandomBomber(rng) }.toSet()
