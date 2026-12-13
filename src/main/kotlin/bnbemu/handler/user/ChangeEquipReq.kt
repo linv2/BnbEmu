@@ -136,9 +136,13 @@ val ChangeEquipReq = PKTHandler { c ->
             Logger.debug("[ChangeEquipReq]   slot=0x${it.equipSlot.toString(16)} item=0 → 忽略 (客户端跳过空记录)")
             continue
         }
-        if (it.equipSlot == NON_EQUIP_SLOT && ItemDefCatalog.find(it.itemId)?.category == ItemCategory.BOMB) {
-            // 水泡皮肤只有在真实装备槽 (大类 10 → 0xF0~0xF8) 里才会被 op 100 的
+        if (it.equipSlot == NON_EQUIP_SLOT && ItemDefCatalog.find(it.itemId)?.category == ItemCategory.BOMB &&
+            items.none { other -> other.equipSlot != NON_EQUIP_SLOT &&
+                ItemDefCatalog.find(other.itemId)?.category == ItemCategory.BOMB }
+        ) {
+            // 水泡皮肤只有在真实装备槽 (大类 10 子槽 9 → 0xF9) 里才会被 op 100 的
             // f32 字段下发; 0xFF 只代表"买到了 / 在背包里", 对局内仍是默认水泡。
+            // 同批已有另一件水泡占装备槽时 (换装: 新件上槽 + 旧件退回背包) 不警告, 避免误报。
             Logger.debug(
                 "[ChangeEquipReq]   ⚠️ 水泡皮肤 item=${it.itemId} 只进背包 (0xFF), " +
                     "未占装备槽 → op 100 的 f32 保持 0, 对局内仍是默认水泡"
