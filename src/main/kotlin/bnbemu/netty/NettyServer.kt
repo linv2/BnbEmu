@@ -203,6 +203,13 @@ object HandlerRouterUDP : SimpleChannelInboundHandler<DatagramPacket>() {
 
     override fun channelRead0(ctx: ChannelHandlerContext, packet: DatagramPacket) {
         val sender = packet.sender()
+        // 局内 MTUDP 帧走 3839 入口（op136 peers 含 3839 端点，异地 NAT 只放行此口）
+        val rawPeek = ByteArray(packet.content().readableBytes())
+        packet.content().getBytes(packet.content().readerIndex(), rawPeek)
+        if (BattleUdpBridge.isBattleDatagram(rawPeek)) {
+            BattleUdpBridge.handleBattleDatagram(rawPeek, sender, BattleUdpBridge.handshakePort, ctx.channel())
+            return
+        }
         val buf = packet.content()
 
         if (buf.readableBytes() < 1) return

@@ -132,15 +132,15 @@ class BattleUdpBridgeTest {
     }
 
     @Test
-    fun `cross probes are skipped when a server bot is present`() {
+    fun `cross probes are sent even when a server bot is present`() {
         room.slots[2].assignServerBot(
             PlayerService.registerProfile(PlayerProfile(userId = 20000, username = "bot", charName = "bot"))
         )
         val battle = room.startGame()
         BattleUdpBridge.learnHumanEndpoint(epA, "test", 10000)
         BattleUdpBridge.learnHumanEndpoint(epB, "test", 10001)
-        assertTrue(BattleUdpBridge.humanCrossProbePairs(battle).isEmpty())
-        assertFalse(BattleUdpBridge.sendHumanCrossProbes(battle))
+        // 异地双人+Bot 实测 Bot 帧没激活异地端，交叉探测不能因有 Bot 跳过
+        assertEquals(2, BattleUdpBridge.humanCrossProbePairs(battle).size)
     }
 
     @Test
@@ -186,6 +186,18 @@ class BattleUdpBridgeTest {
         assertFalse(BattleUdpBridge.needsNatFallback(nowMs = 104_999L))
         // 局内帧断流超过 5 秒重新开启兜底
         assertTrue(BattleUdpBridge.needsNatFallback(nowMs = 105_001L))
+    }
+
+    @Test
+    fun `battle datagram on handshake port is distinguished from login handshake`() {
+        val probe = BattleUdpCodec.encodeProbeFrame(1)
+        val move = BattleUdpCodec.encodeMoveFrame(0, 10000, 120, 159, 24, 1)
+        assertTrue(BattleUdpBridge.isBattleDatagram(probe))
+        assertTrue(BattleUdpBridge.isBattleDatagram(move))
+        // 登录握手包（Len=31, opcode=0, userId 载荷）不能误判为局内帧
+        val handshake = byteArrayOf(31, 0, 1, 0, 0, 0x27, 0x11) + ByteArray(25)
+        assertFalse(BattleUdpBridge.isBattleDatagram(handshake))
+        assertEquals(3839, BattleUdpBridge.handshakePort)
     }
 
     @Test

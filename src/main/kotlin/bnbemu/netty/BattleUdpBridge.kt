@@ -207,6 +207,21 @@ object BattleUdpBridge : SimpleChannelInboundHandler<DatagramPacket>() {
 
     fun portForSlot(slotId: Int): Int = basePort + (slotId and 7)
 
+    /** 3839 握手端口（basePort-1）：异地客户端局内帧到 3840+ 可能被 NAT/代理挡，
+     *  但到 3839 的握手通。op136 peers 三端点中放一个 3839，客户端探测/移动
+     *  至少有一条能到服务端，服务端也从 3839 回帧且来源与注册端点一致。 */
+    val handshakePort: Int get() = basePort - 1
+
+    /** 3839 通道上区分局内 MTUDP 帧与登录握手包：局内帧 totalLen 只可能是
+     *  探测 3 / 移动 11 / 带速度移动 29 且 CRC 校验通过；握手包 totalLen≈31。 */
+    fun isBattleDatagram(raw: ByteArray): Boolean {
+        if (raw.size < 4) return false
+        val totalLen = raw[0].toInt() and 0xFF
+        if (totalLen !in intArrayOf(3, 11, 29)) return false
+        if (raw.size != totalLen + 1) return false
+        return BattleUdpCodec.decodeDatagram(raw).isNotEmpty()
+    }
+
     /** 局内 Bot UDP 宿主机 IPv4 四元组（默认 127.0.0.1，可由 Config.yaml network.battleUdpHost 配置）。 */
     fun configuredHostOctets(): IntArray {
         val raw = ServerConfig.current.network.battleUdpHost.trim()
@@ -357,23 +372,29 @@ object BattleUdpBridge : SimpleChannelInboundHandler<DatagramPacket>() {
             channelsByPort[localPort] = ch
         }
         defaultChannel = ch
-
-        val sender = packet.sender()
         val buf: ByteBuf = packet.content()
         val len = buf.readableBytes()
         if (len < 2) return
         val raw = ByteArray(len)
         buf.readBytes(raw)
+        handleBattleDatagram(raw, packet.sender(), localPort, ch)
+    }
 
+    /**
+     * 处理一个局内 MTUDP 数据报。入口有两条：3840+ 中继端口（正常路径），以及
+     * 3839 握手端口（异地客户端到 3840+ 被 NAT/代理挡、只能走 3839 时，
+     * op136 peers 三端点里放了 3839，客户端探测/移动帧会从这里进来）。
+     * 3839 入口帧的目标槽未知，中继给房内所有其他真人，来源端口 3839 与
+     * 接收方注册的 peers 端点之一一致，客户端才认。
+     */
+    fun handleBattleDatagram(raw: ByteArray, sender: InetSocketAddress, localPort: Int?, ingress: Channel) {
         val frames = BattleUdpCodec.decodeDatagram(raw)
         if (frames.isEmpty()) {
             if (debugMode) {
-                Logger.debug("[BattleUDP] 丢弃非法 MTUDP 帧 from=$sender port=$localPort len=$len")
+                Logger.debug("[BattleUDP] 丢弃非法 MTUDP 帧 from=$sender port=$localPort len=${raw.size}")
             }
             return
         }
-
-        // 发包人槽位：Probe 取 slotId，Move 取 senderSlot（内层 packed slot 与之一致）。
         val senderSlot = frames.firstNotNullOfOrNull { frame ->
             when (frame) {
                 is BattleUdpCodec.DecodedPeerFrame.Probe -> frame.slotId
@@ -381,9 +402,6 @@ object BattleUdpBridge : SimpleChannelInboundHandler<DatagramPacket>() {
                 is BattleUdpCodec.DecodedPeerFrame.OtherData -> null
             }
         } ?: -1
-
-        // 多房间共存：帧只投递给发包人所在的房间（此前投递给所有房间，
-        // A 房玩家移动会写进 B 房的对局）。定位不到房间时丢弃，不再广播。
         val room = resolveRoom(sender, senderSlot)
         if (room == null) {
             if (debugMode) {
@@ -392,8 +410,6 @@ object BattleUdpBridge : SimpleChannelInboundHandler<DatagramPacket>() {
             return
         }
         val battle = room.battle
-
-        // 学习端点：按发包槽位反查真人 userId 登记（Bot 发包也靠它找到房间内所有真人）。
         var senderUserId: Int? = null
         if (battle != null && senderSlot in 0 until MAX_SESSION_SLOTS) {
             val actor = battle.slotState(senderSlot)?.actor
@@ -402,48 +418,45 @@ object BattleUdpBridge : SimpleChannelInboundHandler<DatagramPacket>() {
                 senderUserId = actor.userId
             }
         }
-        noteHumanBattleFrame(userId = senderUserId)
+        // 3839 入口不关兜底：入站到 3840+ 是否通仍未知，补发继续。
+        if (localPort != handshakePort) noteHumanBattleFrame(userId = senderUserId)
         learnHumanEndpoint(sender, "udp${localPort ?: DEFAULT_BATTLE_UDP_PORT}")
         if (loggedFirstRecv.compareAndSet(false, true)) {
             Logger.info("[BattleUDP] 收到首帧真人局内 UDP: from=$sender localPort=$localPort frames=${frames.size} first=${frames.first()}")
         }
-
-        // 真人之间中继：本包是发给某个人类槽位对端（收到端口 3840+目标槽）的帧时，
-        // 把原始数据报原样转发给该真人——客户端之间没有直连，只能靠服务器中继
-        // 互相看到移动。不中继发给 Bot 槽的帧（那是给服务端 Bot 的，只进仿真），
-        // 否则对方会收到同一帧两次。
-        // 转发必须从发包人槽的中继端口（3840+发包人槽）发出：接收方按 op 136
-        // peers[] 把对端地址注册为 (服务器, 3840+对端槽)，源端口对不上客户端会
-        // 丢弃/错认（Bot 移动帧正是从 Bot 槽端口发的，所以真人能看到 Bot 移动；
-        // 此前从收到端口转发，源是接收方自己的槽端口，真人互看不到移动）。
-        val targetSlot = (localPort ?: -1) - basePort
-        if (battle != null && targetSlot in 0 until MAX_SESSION_SLOTS) {
-            val targetActor = battle.slotState(targetSlot)?.actor
-            if (targetActor is BattleActor.Human) {
-                val target = endpointsByUserId[targetActor.userId]
-                if (target != null && target != sender) {
-                    val relayChannel = if (senderSlot in 0 until MAX_SESSION_SLOTS) {
-                        channelForSlot(senderSlot) ?: ch
-                    } else {
-                        ch
+        if (battle != null) {
+            if (localPort == handshakePort) {
+                // 3839 入口：中继给所有其他真人（从握手通道发，来源 3839）。
+                for ((targetUserId, target) in humanEndpointsWithUserId(room)) {
+                    if (targetUserId != null && targetUserId == senderUserId) continue
+                    if (target == sender) continue
+                    ingress.writeAndFlush(DatagramPacket(Unpooled.wrappedBuffer(raw.copyOf()), target))
+                }
+            } else {
+                val targetSlot = (localPort ?: -1) - basePort
+                if (targetSlot in 0 until MAX_SESSION_SLOTS) {
+                    val targetActor = battle.slotState(targetSlot)?.actor
+                    if (targetActor is BattleActor.Human) {
+                        val target = endpointsByUserId[targetActor.userId]
+                        if (target != null && target != sender) {
+                            val relayChannel = if (senderSlot in 0 until MAX_SESSION_SLOTS) {
+                                channelForSlot(senderSlot) ?: ingress
+                            } else {
+                                ingress
+                            }
+                            relayChannel.writeAndFlush(DatagramPacket(Unpooled.wrappedBuffer(raw.copyOf()), target))
+                            sendViaHandshakeFallback(raw, target, targetActor.userId)
+                        }
                     }
-                    relayChannel.writeAndFlush(DatagramPacket(Unpooled.wrappedBuffer(raw.copyOf()), target))
-                    // 接收人局内帧未达（异地 NAT 只放行 3839 回程）时，真人中继帧
-                    // 也从 3839 握手端口补发一份，否则对方收不到移动、也不回发。
-                    sendViaHandshakeFallback(raw, target, targetActor.userId)
                 }
             }
         }
-
         room.post {
             val liveBattle = room.battle ?: return@post
             for (frame in frames) {
                 when (frame) {
                     is BattleUdpCodec.DecodedPeerFrame.Probe -> {
-                        // 客户端发起 Peer 探测，立刻替所有服务端 Bot 回保活探测，建立对端连通态
                         liveBattle.onHumanUdpProbe(sender)
-                        // 客户端正在探测某对端中继端口：补发一次真人交叉探测，帮另一真人
-                        // 对端完成建连（开局握手 op0 没覆盖到的情形；已发过的组合不再重复）。
                         sendHumanCrossProbes(liveBattle)
                     }
                     is BattleUdpCodec.DecodedPeerFrame.Move -> {
@@ -577,7 +590,8 @@ object BattleUdpBridge : SimpleChannelInboundHandler<DatagramPacket>() {
             if (actor is BattleActor.Human) slotId to actor.userId else null
         }
         if (humans.size < 2) return emptyList()
-        if ((0 until MAX_SESSION_SLOTS).any { battle.slotState(it)?.actor is BattleActor.ServerBot }) return emptyList()
+        // 有 Bot 时也发交叉探测：2026-12-13 异地双人+2Bot 实测 Bot 帧没激活
+        // 异地端（PeerHelp 全槽求助），不能假设 Bot 探测覆盖真人对端。
         val pairs = mutableListOf<Triple<Int, Int, InetSocketAddress>>()
         for ((fromSlot, _) in humans) {
             for ((toSlot, toUserId) in humans) {

@@ -181,6 +181,10 @@ val StartGameReq = PKTHandler { c ->
     val localUdpEndpoint = UdpEndpoint.NONE
     val peerTimeoutSec = if (hasServerBots || humanCount > 1) 10 else 1
     val hostOctets = BattleUdpBridge.configuredHostOctets()
+    val handshakeEndpoint = UdpEndpoint.of(
+        hostOctets[0], hostOctets[1], hostOctets[2], hostOctets[3],
+        BattleUdpBridge.handshakePort,
+    )
     val peers = activeSlots.map { slotIdx ->
         val endpoints = when (room.slots[slotIdx].occupant) {
             is SlotOccupant.ServerBot -> {
@@ -191,7 +195,7 @@ val StartGameReq = PKTHandler { c ->
                     hostOctets[3],
                     BattleUdpBridge.portForSlot(slotIdx),
                 )
-                listOf(botEndpoint, botEndpoint, botEndpoint)
+                listOf(botEndpoint, handshakeEndpoint, botEndpoint)
             }
             is SlotOccupant.Human -> {
                 // 真人槽位也给服务器中继端点 (host, 3840+slot)：客户端之间没有直连，
@@ -205,7 +209,7 @@ val StartGameReq = PKTHandler { c ->
                     hostOctets[3],
                     BattleUdpBridge.portForSlot(slotIdx),
                 )
-                listOf(relayEndpoint, relayEndpoint, relayEndpoint)
+                listOf(relayEndpoint, handshakeEndpoint, relayEndpoint)
             }
             else -> emptyList()
         }
