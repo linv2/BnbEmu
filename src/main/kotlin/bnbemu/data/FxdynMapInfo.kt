@@ -73,17 +73,39 @@ object FxdynMapInfo {
     }
 
     /**
-     * 924 条记录，顺序即协议。进程内只解析一次，改 JSON 后重启生效。
+     * 实际下发的记录（JSON 原表 924 条过滤后 466 条，flag==0 共 317 条），
+     * 顺序即协议。进程内只解析一次，改 JSON 后重启生效。
      *
-     * sort_order 在此统一修正为客户端 fx 下标：扩充表 JSON 里写的是扩充集
-     * （746 张）下标，与客户端本地表（298 条）对不上，选图界面按它查模板
-     * 导致人数全错、204 张图下标还越界（2026-12-13 真机反馈）。
-     * 客户端本地没有的图保留原值（开局会被拒绝，见 StartGameReq）。
+     * 两道修正都在此收口，MapCatalog 的 mapId 与 op210 下发共用同一份结果：
+     *
+     * 1. sort_order 修正为客户端 fx 下标：扩充表 JSON 里写的是扩充集
+     *    （746 张）下标，与客户端本地表（298 条）对不上，选图界面按它查
+     *    模板导致人数全错（2026-12-13 真机反馈）。
+     * 2. 过滤客户端本地没有的真实地图：扩充表 flag==0 里有 445 张
+     *    subtype==0 的真实地图不在客户端 fx（298 条）内。它们留在选图
+     *    列表里只能显示错人数/错缩略图（sort_order 指向别的图，其中
+     *    242 条 sort_order>=298，客户端 FUN_00566b93 查人数时无上界
+     *    检查、直接越界读 CPlayMapInfoList，进大厅/选图可崩），选中
+     *    开局还会被 StartGameReq 拒绝。原版官方表 342 条里这类记录
+     *    为 0（本地无图的只有 subtype!=0 的随机/主题/Bonus 虚拟条目），
+     *    故规则是：真实地图（subtype==0）必须在客户端 fx 内，虚拟
+     *    条目（subtype!=0）保留。另外 13 条 subtype==1 主题随机条目
+     *    （Clover/Island/Mine/Xmas/Extra 等）的分组在客户端一张真实
+     *    图都没有，随机池为空，一并去掉；HotRandom 是官方条目、池子
+     *    走全表，保留。
      */
     val records: List<FxdynRecord> by lazy {
-        parseRecords(readSourceText()).map { r ->
-            clientFxIndex[r.name]?.let { r.copy(sortOrder = it) } ?: r
-        }
+        val raw = parseRecords(readSourceText())
+        val kept = raw.filter { it.subtype != 0 || it.name in clientFxIndex }
+        val realGroups = kept
+            .filter { it.flag == 0 && it.subtype == 0 }
+            .map { it.group }
+            .toSet()
+        kept
+            .filterNot {
+                it.flag == 0 && it.subtype == 1 && it.name != "HotRandom" && it.group !in realGroups
+            }
+            .map { r -> clientFxIndex[r.name]?.let { r.copy(sortOrder = it) } ?: r }
     }
 
     /** u16 count + 逐条记录；长度随 records 变化（抓包基准 24111 B）。 */

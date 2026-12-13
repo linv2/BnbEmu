@@ -50,7 +50,9 @@ class FxdynMapInfoPacketTest {
     fun `records 可重建扩展后的明文`() {
         val plain = FxdynMapInfo.plain
         val n = FxdynMapInfo.records.size
-        assertTrue(n > 900, "地图表应已扩展（当前 $n 条）")
+        // JSON 原表 924 条，下发前过滤掉客户端本地无图的真实地图后剩 466 条
+        // （见 FxdynMapInfo.records 注释），不是原表条数。
+        assertEquals(466, n, "下发记录数应为过滤后的 466 条")
         assertTrue(plain.size > n * 50, "$n 条地图明文应随记录数增长（实得 ${plain.size} B）")
         assertEquals(n, ((plain[1].toInt() and 0xFF) shl 8) or (plain[0].toInt() and 0xFF),
             "明文开头的 u16 count 必须等于 records 条数")

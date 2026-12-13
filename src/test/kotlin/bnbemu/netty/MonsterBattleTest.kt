@@ -225,12 +225,12 @@ class MonsterBattleTest {
         assertEquals(1, pen08.monsters.getValue(0).maxSelfDamage)
         assertEquals(0, MapCatalog.byName.getValue("MonPen01").monsterStage!!.monsters.values.first { it.type == "iceMon" }.maxSelfDamage)
 
-        // 三关组推导与真实 EN sort_order (MonPen01 = 318)
+        // 三关组推导；themeId 是客户端 fx 下标 (MonPen01 = 85，扩充表 sort_order 318 已修正)
         assertEquals("MonPen02", MapCatalog.nextMonsterBoard("MonPen01")?.name)
         assertEquals("MonPen03", MapCatalog.nextMonsterBoard("MonPen02")?.name)
         assertNull(MapCatalog.nextMonsterBoard("MonPen03"))
         assertEquals("MonPen01", MapCatalog.firstMonsterBoard("MonPen03")?.name)
-        assertEquals(318, MapCatalog.refByName("MonPen01")?.themeId)
+        assertEquals(85, MapCatalog.refByName("MonPen01")?.themeId)
 
         // 每张 Mon* 关卡初始怪均按 0..K-1 密集编号且存在通关目标
         for (stage in monStages.filter { it.mapName.startsWith("Mon") }) {
@@ -243,9 +243,9 @@ class MonsterBattleTest {
         val playable = FxdynMapInfo.records.filter { it.flag == 0 }
         val byName = playable.associateBy { it.name }
         for ((name, expectedSort, expectedStage, expectedTail1) in listOf(
-            listOf("Monster37", 449, "npc", 1),
-            listOf("Monster38", 450, "npc", 0),
-            listOf("Monster39", 451, "boss", 0),
+            listOf("Monster37", 181, "npc", 1),
+            listOf("Monster38", 182, "npc", 0),
+            listOf("Monster39", 183, "boss", 0),
         )) {
             val r = byName.getValue(name as String)
             assertEquals("Monster", r.group)
@@ -254,32 +254,25 @@ class MonsterBattleTest {
             assertEquals(expectedTail1, r.tail1)
             assertNotNull(MapCatalog.monsterStageOf(MapCatalog.refByName(name)!!.mapId))
         }
-        // fxdynmapinfo 更新后, 三个raid主题的真实 stage 名是 M_S_/M_T_/M_R_* (不再是 'npc'),
-        // 且可玩关卡已扩到 Seal=37 / Turtle=27 / Robot=27 (Seal 的 96..99 是附加地面关)。
+        // 三个 raid 主题的真实 stage 名是 M_S_/M_T_/M_R_* (不再是 'npc')；
+        // 可玩关卡只算客户端本地有图的 (Seal=27 / Turtle=24 / Robot=18，
+        // 扩充表里本地无图的关卡下发前已过滤，见 FxdynMapInfo.records)。
         data class RaidGroup(val group: String, val count: Int, val stagePrefix: String, val randomName: String)
         for (g in listOf(
-            RaidGroup("MonSeal", 37, "M_S_", "MonSealRandom"),
-            RaidGroup("MonTurtle", 27, "M_T_", "MonTurtleRandom"),
-            RaidGroup("MonRobot", 27, "M_R_", "MonRobotRandom"),
+            RaidGroup("MonSeal", 27, "M_S_", "MonSealRandom"),
+            RaidGroup("MonTurtle", 24, "M_T_", "MonTurtleRandom"),
+            RaidGroup("MonRobot", 18, "M_R_", "MonRobotRandom"),
         )) {
             val groupRecs = playable.filter { it.group == g.group && it.subtype == 0 }
             assertEquals(g.count, groupRecs.size, "${g.group} playable count")
 
-            // 主线每三关一组：普通 / 普通 / Boss，只有组首关 tail1=1；Seal 最后 4 关(96..99)全是普通关。
-            val regularCount = if (g.group == "MonSeal") g.count - 4 else g.count
-            groupRecs.take(regularCount).forEachIndexed { idx, r ->
+            // 主线每三关一组：普通 / 普通 / Boss，只有组首关 tail1=1。
+            groupRecs.forEachIndexed { idx, r ->
                 assertEquals(g.group, r.group, r.name)
                 assertEquals(g.stagePrefix + (if (idx % 3 == 2) "BossStage" else "NormalStage"), r.stage, r.name)
                 assertEquals(if (idx % 3 == 0) 1 else 0, r.tail1, r.name)
                 assertTrue(r.sortOrder > 0, r.name)
             }
-            groupRecs.drop(regularCount).forEachIndexed { idx, r ->
-                assertEquals("MonSeal${96 + idx}", r.name)
-                assertEquals(g.stagePrefix + "NormalStage", r.stage, r.name)
-                assertEquals(1, r.tail1, r.name)
-                assertTrue(r.sortOrder > 0, r.name)
-            }
-
             val rand = byName.getValue(g.randomName)
             assertEquals(g.group, rand.group)
             assertEquals(6, rand.subtype)
@@ -307,7 +300,7 @@ class MonsterBattleTest {
         val createdRoom = Room.current!!
         assertEquals(SESSION_TYPE_MONSTER, createdRoom.sessionType)
         assertEquals("MonPen01", MapCatalog.ref(createdRoom.mapId)?.name)
-        assertEquals(318, createdRoom.themeId)
+        assertEquals(85, createdRoom.themeId)
         assertTrue(createdRoom.slots[0].occupant is bnbemu.server.SlotOccupant.Human)
         for (i in 1..3) {
             assertNull(createdRoom.slots[i].clientAiOccupant, "Monster mode must never spawn AI bots")

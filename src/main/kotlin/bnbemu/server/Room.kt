@@ -69,11 +69,16 @@ class Room(
     }
 
     val slots = Array(MAX_SESSION_SLOTS) { Slot() }
-    var mapId = 89
+
+    // 默认图按图名派生，禁止写死 mapId：op210 表一变下标就漂移，旧默认值
+    // 89 在扩充表里是 Monster51、建房处写死的 253 是 Desert03，都是客户端
+    // 本地没有的图，房间列表/选图显示错人数且开局被拒（2026-12-13）。
+    // Patrit14 是选图列表首屏的官方热门图，客户端 fx 内有图。
+    var mapId = MapCatalog.refByName("Patrit14")?.mapId ?: 0
 
     /** 当前对局实际加载的棋盘 mapId（怪物模式换盘推进 1→2→3 时随小关递增，而 [mapId] 保持第 1 小关不变）。 */
     var activeMapId = mapId
-    var themeId = 0
+    var themeId = MapCatalog.refByName("Patrit14")?.themeId ?: 0
 
     /** 默认战斗配置；每次开局创建 [BattleSession] 时传入快照。 */
     val battleConfig = ServerConfig.current.battle.copy()

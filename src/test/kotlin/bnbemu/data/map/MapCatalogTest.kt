@@ -144,4 +144,42 @@ class MapCatalogTest {
             assertEquals(idx, r.sortOrder, "${r.name} 的 sort_order 应为客户端 fx 下标")
         }
     }
+
+    @Test
+    fun `op210 只下发客户端本地有图的真实地图`() {
+        // 扩充表 924 条里 445 张真实地图（flag==0、subtype==0）不在客户端
+        // fx 298 条内：留在选图列表里人数/缩略图全错，242 条 sort_order
+        // 还 >=298，客户端查人数无上界检查会越界读（2026-12-13 进大厅崩
+        // 与「很多地图还是错的」）。下发前过滤后剩 466 条，flag==0 共 317。
+        val records = FxdynMapInfo.records
+        assertEquals(466, records.size)
+        assertEquals(317, records.count { it.flag == 0 })
+
+        for (r in records) {
+            if (r.subtype == 0) {
+                assertTrue(
+                    MapCatalog.clientFxThemeId(r.name) != null,
+                    "${r.name} 是真实地图但客户端本地无图，不应下发",
+                )
+            }
+            if (r.flag == 0) {
+                assertTrue(r.sortOrder < 298, "${r.name} sort_order=${r.sortOrder} 越客户端 fx 上界")
+            }
+        }
+
+        // 随机/主题虚拟条目保留（客户端靠它们组随机池），但分组内一张
+        // 真实图都没有的主题随机条目池子为空，必须去掉。
+        val names = records.map { it.name }.toSet()
+        for (keep in listOf("HotRandom", "WriggleRandom", "Village", "Kart", "Tomb", "MonPenRandom")) {
+            assertTrue(keep in names, "$keep 应保留")
+        }
+        for (drop in listOf("Monster51", "Desert03", "Wriggle06", "Clover", "Mine", "Xmas", "Extra")) {
+            assertFalse(drop in names, "$drop 客户端本地无图/无池，应过滤")
+        }
+
+        // 首屏顺序不变：21:22 真机样本 Patrit14 仍是 mapId=4、themeId=241。
+        val patrit = MapCatalog.refByName("Patrit14")!!
+        assertEquals(4, patrit.mapId)
+        assertEquals(241, patrit.themeId)
+    }
 }

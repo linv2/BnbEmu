@@ -118,7 +118,8 @@ val StartGameReq = PKTHandler { c ->
     // 下标取条目名与 mapName 前缀比对），不能回声请求里的扩充表 sort_order，
     // 否则弹无效地图。
     val clientThemeId = MapCatalog.clientFxThemeId(mapName) ?: run {
-        // 扩充表里有、客户端 fx 本地没有的图（491 张，如 Monster51）：此前回退
+        // 客户端 fx 本地没有的图（如 Monster51，op210 下发前已过滤，此处
+        // 兜底旧缓存/虚拟条目）：此前回退
         // 请求 sort_order 下发，客户端按下标取到别的图名比对不过，轻则弹无效
         // 地图、重则直接崩溃退出（2026-12-13 20:49 Monster51 开局同秒断线）。
         // 改回 op111 code=2 CantDecideMap 拒绝开局，客户端弹提示并解锁房间 UI。

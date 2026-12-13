@@ -159,17 +159,17 @@ class ChineseNamesTest {
         val records = FxdynMapInfo.records
         val localized = FxdynMapInfo.localizedRecords
         assertEquals(records.size, localized.size, "条数与顺序不变，只换 display")
-        assertTrue(records.size > 900)
+        // 下发前已过滤客户端本地无图的真实地图（924 → 466，见 FxdynMapInfo）。
+        assertEquals(466, records.size)
 
         val byName = localized.associateBy { it.name }
         assertEquals("坦克08", byName.getValue("Camp08").display)
         assertEquals("宝藏00", byName.getValue("Bula00").display)
         // HotRandom 在 TSV 里是“热门地图”，优先于 map() 的“热门随机”特例。
         assertEquals("热门地图", byName.getValue("HotRandom").display)
-        // BnbEmu 自有分组（PopTag 表里没有）：按组名 + 数字后缀。
-        assertEquals("岛屿 01", byName.getValue("Island01").display)
-        assertEquals("特别 01", byName.getValue("MonGolem01").display)
-        assertEquals("圣诞 00", byName.getValue("Xmas00").display)
+        // 官方表未覆盖的保留图：按组名 + 数字后缀生成。
+        assertEquals("冰川 15", byName.getValue("Ice15").display)
+        assertEquals("赛车", byName.getValue("Kart").display)
         // 其余字段不动。
         val i = records.indexOfFirst { it.name == "Camp08" }
         assertEquals(records[i].copy(display = "坦克08"), localized[i])

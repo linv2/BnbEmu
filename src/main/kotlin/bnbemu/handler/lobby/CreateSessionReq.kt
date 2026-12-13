@@ -34,8 +34,8 @@ val CreateSessionReq = PKTHandler { c ->
         name = roomName
         this.password = password
         localBombers = bombers
-        themeId = 0
-        mapId = 253
+        // 默认图用 Room 的图名派生值（Patrit14），不再写死 mapId=253：
+        // 扩充表里 253 是客户端本地没有的 Desert03（2026-12-13 地图错排查）。
     }
     // 必须先分配 sessionId 再注册，否则房间索引键与 room.sessionId 不一致。
     Room.enter(room, c)
