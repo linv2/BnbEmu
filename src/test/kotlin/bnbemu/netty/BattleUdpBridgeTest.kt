@@ -187,4 +187,15 @@ class BattleUdpBridgeTest {
         // 局内帧断流超过 5 秒重新开启兜底
         assertTrue(BattleUdpBridge.needsNatFallback(nowMs = 105_001L))
     }
+
+    @Test
+    fun `nat fallback is per user for remote two player`() {
+        BattleUdpBridge.resetBattleLogFlags()
+        // slot0 真人帧到达，只关自己的兜底；异地 slot1 仍需 3839 补发
+        BattleUdpBridge.noteHumanBattleFrame(nowMs = 100_000L, userId = 10000)
+        assertFalse(BattleUdpBridge.needsNatFallbackFor(10000, nowMs = 101_000L))
+        assertTrue(BattleUdpBridge.needsNatFallbackFor(10002, nowMs = 101_000L))
+        BattleUdpBridge.noteHumanBattleFrame(nowMs = 102_000L, userId = 10002)
+        assertFalse(BattleUdpBridge.needsNatFallbackFor(10002, nowMs = 103_000L))
+    }
 }

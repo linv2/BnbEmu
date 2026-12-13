@@ -272,8 +272,19 @@ object BattleUdpBridge : SimpleChannelInboundHandler<DatagramPacket>() {
     fun needsNatFallback(nowMs: Long = System.currentTimeMillis()): Boolean =
         lastHumanBattleFrameAtMs == 0L || nowMs - lastHumanBattleFrameAtMs > NAT_FALLBACK_STALE_MS
 
-    private fun sendViaHandshakeFallback(bytes: ByteArray, addr: InetSocketAddress) {
-        if (!needsNatFallback()) return
+    /** 按 userId 记录的最近真人局内帧时刻。异地双人时一人帧到达不能关掉另一人的兜底：
+     *  2026-12-13 实测 slot0 帧正常、slot1（异地）只有 3839 握手，中继帧从 3840 发出
+     *  被其 NAT 丢弃且不回发，双方互看不到移动。兜底必须按接收人判断。 */
+    private val lastBattleFrameByUserId = ConcurrentHashMap<Int, Long>()
+
+    fun needsNatFallbackFor(userId: Int, nowMs: Long = System.currentTimeMillis()): Boolean {
+        val last = lastBattleFrameByUserId[userId] ?: return true
+        return nowMs - last > NAT_FALLBACK_STALE_MS
+    }
+
+    private fun sendViaHandshakeFallback(bytes: ByteArray, addr: InetSocketAddress, userId: Int? = null) {
+        val needed = if (userId != null) needsNatFallbackFor(userId) else needsNatFallback()
+        if (!needed) return
         val ch = handshakeChannel?.takeIf { it.isActive } ?: return
         if (loggedNatFallback.compareAndSet(false, true)) {
             Logger.warn("[BattleUDP] 真人局内帧未达，Bot 帧同时从 3839 握手端口兜底补发 -> $addr")
@@ -312,11 +323,13 @@ object BattleUdpBridge : SimpleChannelInboundHandler<DatagramPacket>() {
         loggedFirstSend.set(false)
         loggedNatFallback.set(false)
         lastHumanBattleFrameAtMs = 0L
+        lastBattleFrameByUserId.clear()
     }
 
     /** 真人局内帧（3840+）到达时调用，关闭 NAT 兜底补发。 */
-    fun noteHumanBattleFrame(nowMs: Long = System.currentTimeMillis()) {
+    fun noteHumanBattleFrame(nowMs: Long = System.currentTimeMillis(), userId: Int? = null) {
         lastHumanBattleFrameAtMs = nowMs
+        if (userId != null) lastBattleFrameByUserId[userId] = nowMs
     }
 
     private const val NAT_FALLBACK_STALE_MS = 5_000L
@@ -381,13 +394,15 @@ object BattleUdpBridge : SimpleChannelInboundHandler<DatagramPacket>() {
         val battle = room.battle
 
         // 学习端点：按发包槽位反查真人 userId 登记（Bot 发包也靠它找到房间内所有真人）。
+        var senderUserId: Int? = null
         if (battle != null && senderSlot in 0 until MAX_SESSION_SLOTS) {
             val actor = battle.slotState(senderSlot)?.actor
             if (actor is BattleActor.Human) {
                 endpointsByUserId[actor.userId] = sender
+                senderUserId = actor.userId
             }
         }
-        noteHumanBattleFrame()
+        noteHumanBattleFrame(userId = senderUserId)
         learnHumanEndpoint(sender, "udp${localPort ?: DEFAULT_BATTLE_UDP_PORT}")
         if (loggedFirstRecv.compareAndSet(false, true)) {
             Logger.info("[BattleUDP] 收到首帧真人局内 UDP: from=$sender localPort=$localPort frames=${frames.size} first=${frames.first()}")
@@ -412,7 +427,10 @@ object BattleUdpBridge : SimpleChannelInboundHandler<DatagramPacket>() {
                     } else {
                         ch
                     }
-                    relayChannel.writeAndFlush(DatagramPacket(Unpooled.wrappedBuffer(raw), target))
+                    relayChannel.writeAndFlush(DatagramPacket(Unpooled.wrappedBuffer(raw.copyOf()), target))
+                    // 接收人局内帧未达（异地 NAT 只放行 3839 回程）时，真人中继帧
+                    // 也从 3839 握手端口补发一份，否则对方收不到移动、也不回发。
+                    sendViaHandshakeFallback(raw, target, targetActor.userId)
                 }
             }
         }
@@ -469,22 +487,31 @@ object BattleUdpBridge : SimpleChannelInboundHandler<DatagramPacket>() {
         return bySlot.singleOrNull()
     }
 
-    fun sendProbe(slotId: Int, target: InetSocketAddress? = humanEndpoint): Boolean {
+    fun sendProbe(slotId: Int, target: InetSocketAddress? = humanEndpoint, userId: Int? = null): Boolean {
         val ch = channelForSlot(slotId) ?: return false
         val addr = target ?: return false
         val bytes = BattleUdpCodec.encodeProbeFrame(slotId)
         ch.writeAndFlush(DatagramPacket(Unpooled.wrappedBuffer(bytes), addr))
-        sendViaHandshakeFallback(bytes, addr)
+        sendViaHandshakeFallback(bytes, addr, userId)
         return true
     }
 
     /** 给指定房间内所有真人发 Bot 保活探测（多人时不能只发给最后一个人）。 */
     fun sendProbeToRoom(room: Room, slotId: Int): Boolean {
         var sent = false
-        humanEndpointsForRoom(room).forEach { target ->
-            sent = sendProbe(slotId, target) || sent
+        humanEndpointsWithUserId(room).forEach { (userId, target) ->
+            sent = sendProbe(slotId, target, userId) || sent
         }
         return sent
+    }
+
+    private fun humanEndpointsWithUserId(room: Room): List<Pair<Int?, InetSocketAddress>> {
+        val battle = room.battle ?: return listOf(null to (humanEndpoint ?: return emptyList()))
+        val list = (0 until MAX_SESSION_SLOTS).mapNotNull { slotId ->
+            val actor = battle.slotState(slotId)?.actor
+            if (actor is BattleActor.Human) endpointsByUserId[actor.userId]?.let { actor.userId to it } else null
+        }
+        return list.ifEmpty { listOfNotNull(humanEndpoint?.let { null to it }) }
     }
 
     fun sendBotMove(
@@ -496,6 +523,7 @@ object BattleUdpBridge : SimpleChannelInboundHandler<DatagramPacket>() {
         seq: Int,
         sessionKey: Int = 0,
         target: InetSocketAddress? = humanEndpoint,
+        targetUserId: Int? = null,
     ): Boolean {
         val ch = channelForSlot(slotId) ?: return false
         val addr = target ?: return false
@@ -513,7 +541,7 @@ object BattleUdpBridge : SimpleChannelInboundHandler<DatagramPacket>() {
             Logger.info("[BattleUDP] 发出首帧 Bot Move: slot=$slotId fromPort=$fromPort -> $addr pos=($posX,$posY) action=$action seq=$seq")
         }
         ch.writeAndFlush(DatagramPacket(Unpooled.wrappedBuffer(bytes), addr))
-        sendViaHandshakeFallback(bytes, addr)
+        sendViaHandshakeFallback(bytes, addr, targetUserId)
         return true
     }
 
@@ -529,8 +557,8 @@ object BattleUdpBridge : SimpleChannelInboundHandler<DatagramPacket>() {
         sessionKey: Int = 0,
     ): Boolean {
         var sent = false
-        humanEndpointsForRoom(room).forEach { target ->
-            sent = sendBotMove(slotId, userId, posX, posY, action, seq, sessionKey, target) || sent
+        humanEndpointsWithUserId(room).forEach { (targetUserId, target) ->
+            sent = sendBotMove(slotId, userId, posX, posY, action, seq, sessionKey, target, targetUserId) || sent
         }
         return sent
     }
@@ -576,7 +604,7 @@ object BattleUdpBridge : SimpleChannelInboundHandler<DatagramPacket>() {
         var sent = false
         for ((fromSlot, toSlot, target) in humanCrossProbePairs(battle)) {
             if (!battle.claimHumanCrossProbe(fromSlot, toSlot, target)) continue
-            sent = sendProbe(fromSlot, target) || sent
+            sent = sendProbe(fromSlot, target, endpointsByUserId.entries.firstOrNull { it.value == target }?.key) || sent
         }
         return sent
     }
