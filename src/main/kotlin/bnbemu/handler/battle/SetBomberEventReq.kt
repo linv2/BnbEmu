@@ -127,6 +127,16 @@ val SetBomberEventReq = PKTHandler { c ->
         )
     }
 
+    // op139 落点必须与服务端登记位置一致，不能原样回显客户端上报的未截断落点：
+    // 发射射线命中固定钉子格时服务端把泡截停在钉子格（如骑坦克站在钉子上发射，
+    // origin=(6,2) 钉子、landing=(6,14) 墙边），若 op139 仍下发墙边落点，其他客户端
+    // 的飞行泡（CGOBomb::Update 15 帧抛物线飞行）会继续飞向墙边——state=0 只在钉子处
+    // 引爆、不取消飞行，落地后墙边再爆一次，形成双处爆炸。截断后飞行目标即钉子格，
+    // 与 state=0 引爆位置重合。未命中钉子时登记位置就是上报落点，行为不变。
+    val registered = if (isLaunchedBomb && bombId >= 0) battle.getBomb(bombId) else null
+    val effectiveLandingGridX = registered?.gridRow ?: landingGridX
+    val effectiveLandingGridY = registered?.gridCol ?: landingGridY
+
     if (bombId < 0) {
         Logger.warn(
             "[BattleAudit][op106] 真人放泡登记失败: slot=$slotId token=$bombToken " +
@@ -138,6 +148,7 @@ val SetBomberEventReq = PKTHandler { c ->
         Logger.debug(
             "[BattleAudit][op106->op139] +${battle.elapsedAuditMs()}ms slot=$slotId token=$bombToken " +
                 "bombId=$bombId origin=($originGridX,$originGridY) landing=($landingGridX,$landingGridY) " +
+                "effectiveLanding=($effectiveLandingGridX,$effectiveLandingGridY) " +
                 "power=$power ctx=$contextSlot flags=0x${bombFlags.toString(16)} " +
                 "launched=$isLaunchedBomb remote=$isRemoteBomb$launchSuffix"
         )
@@ -154,8 +165,8 @@ val SetBomberEventReq = PKTHandler { c ->
         contextSlot = contextSlot,
         isSquareExplosion = isSquareExplosion,
         bombFlags = bombFlags,
-        landingGridX = landingGridX,
-        landingGridY = landingGridY,
+        landingGridX = effectiveLandingGridX,
+        landingGridY = effectiveLandingGridY,
         launchDirection = launchDirection
     )
 

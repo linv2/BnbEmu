@@ -265,7 +265,7 @@ class SetBomberEventTest {
     }
 
     @Test
-    fun testLaunchedBombTruncatesToIntermediatePinTileWhileEchoingOriginalLanding() {
+    fun testLaunchedBombTruncatesToIntermediatePinTileAndEchoesTruncatedLanding() {
         val cs = ClientSocket()
         val ch = EmbeddedChannel(cs)
         val room = Room.enter(Room(executor = ch.eventLoop()))
@@ -310,12 +310,12 @@ class SetBomberEventTest {
                         contextSlot = 0,
                         bombFlags = 1 or BOMB_FLAG_LAUNCHED,
                         landingGridX = 3,
-                        landingGridY = 7,
+                        landingGridY = 4,
                         launchDirection = 2,
                     )
                 ).toHexString(),
                 encode(sent[0] as PKT).toHexString(),
-                "S→C op 139 必须原样回显客户端计算的终点 (3,7)"
+                "S→C op 139 落点必须截断到钉子格 (3,4)，回显 (3,7) 会让别人客户端飞到墙边再爆一次"
             )
 
             // 服务端仿真层水泡必须截断在 (3,4) 钉子格并设为落地即爆
@@ -427,6 +427,22 @@ class SetBomberEventTest {
             val bombId = firstServerBombId
             val bomb = awaitBomb(battle, bombId)
             assertEquals(3, bomb.gridRow); assertEquals(4, bomb.gridCol, "服务端应截停在 origin 钉子格")
+            // op139 落点必须截断到钉子格 (3,4)，不能回显上报的 (3,7)：
+            // 否则别人客户端飞行泡继续飞向墙边，state=0 在钉子引爆后墙边再爆一次（双处爆炸）。
+            val op139 = ch.outboundMessages().toList().map { encode(it as PKT).toHexString() }
+            assertEquals(
+                listOf(
+                    encode(
+                        SetBomberEvent(
+                            slotId = 0, originGridX = 3, originGridY = 4, bombToken = 42,
+                            bombId = bombId, bombFlags = 1 or BOMB_FLAG_LAUNCHED,
+                            landingGridX = 3, landingGridY = 4, launchDirection = 2,
+                        )
+                    ).toHexString()
+                ),
+                op139,
+                "钉子截停时 op139 落点应为钉子格而非上报的墙边落点"
+            )
             ch.outboundMessages().clear()
 
             // 自己客户端本地撞钉 op108 (objId 未回填 0xFFFF, grid=origin 钉子格, delay=0)
@@ -436,6 +452,54 @@ class SetBomberEventTest {
                 listOf(encode(SetBombState(bombId, state = 0)).toHexString()),
                 sent,
                 "钉子格早爆绝不能先发 state=1 把别人客户端的泡瞬移到墙边落点"
+            )
+        } finally {
+            Room.leave()
+            ch.finish()
+        }
+    }
+
+    @Test
+    fun testChainedPinTileBombNeverSendsState1() {
+        // 真机日志 2026-12-13 21:57: 同一钉子格连发两颗 (bombId 1043/1044),
+        // op108 引爆后连锁第二颗时 enqueueBombForDetonation 给 isMoving 泡补了 state=1,
+        // 别人客户端飞行泡被瞬移到墙边再爆。连锁路径同样须有钉子例外。
+        val cs = ClientSocket()
+        val ch = EmbeddedChannel(cs)
+        val room = Room.enter(Room(executor = ch.eventLoop()))
+        try {
+            val tester = PlayerService.registerProfile(PlayerProfile(userId = 1, username = "tester", charName = "tester"))
+            room.slots[0].assignHuman(tester.userId, cs)
+            room.mapId = MapCatalog.refByName("Camp01")!!.mapId
+            val battle = room.startGame()
+            assertTrue(battle.sim.board.isPinTileAt(3, 4), "Camp01 (3,4) 应为 PinGround01")
+            ch.outboundMessages().clear()
+
+            for (token in listOf(42, 52)) {
+                val bodyBuf = Unpooled.buffer()
+                with(SendPacketBase(bodyBuf)) {
+                    Encode2(0); Encode1(0); Encode4(token)
+                    Encode1(3); Encode1(4); Encode1(0)
+                    Encode1(1 or BOMB_FLAG_LAUNCHED)
+                    Encode1(3); Encode1(7); Encode1(2); Encode2(2000)
+                }
+                val rawBody = ByteArray(bodyBuf.readableBytes()).also { bodyBuf.readBytes(it) }
+                with(SetBomberEventReq) { Unpooled.wrappedBuffer(rawBody).handle(cs) }
+            }
+            val firstId = firstServerBombId
+            val secondId = firstServerBombId + 1
+            awaitBomb(battle, firstId); awaitBomb(battle, secondId)
+            ch.outboundMessages().clear()
+
+            assertTrue(battle.onBombHit(0xFFFF, 3, 4, 0))
+            val sent = ch.outboundMessages().toList().map { encode(it as PKT).toHexString() }
+            assertEquals(
+                listOf(
+                    encode(SetBombState(secondId, state = 0)).toHexString(),
+                    encode(SetBombState(firstId, state = 0)).toHexString(),
+                ),
+                sent,
+                "连锁引爆钉子格泡绝不能补 state=1"
             )
         } finally {
             Room.leave()

@@ -436,7 +436,10 @@ class BattleSimulation(
             // 而 op138 state=0（sub_534B18 -> sub_565E9F）会忽略 +192==0 的水泡；
             // 若在滑行期内被连锁或飞镖提前引爆，必须在入队时先补发 state=1（sub_45976E 恢复 +192=1），
             // 否则水泡将永久滞留场上（正常落地路径已先清 b.isMoving=false，不会触发此分支）。
-            if (b.isMoving) {
+            // 例外：已截停在固定钉子格的发射泡绝不能补 state=1——sub_534B18 的 state=1 分支会把
+            // 其他客户端的飞行泡瞬移到 op139 落点再引爆（与 advanceBombs/onBombHit 同规则；
+            // 2026-12-13 日志实证同格第二颗钉子泡被连锁时补发 state=1，墙边多爆一次）。
+            if (b.isMoving && !board.isPinTileAt(b.gridRow, b.gridCol)) {
                 sink?.onBombStateChanged(b.id, b.ownerSlotId, 1)
             }
             chainIds[nextTail] = b.id

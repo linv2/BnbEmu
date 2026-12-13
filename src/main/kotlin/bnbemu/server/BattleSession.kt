@@ -1190,7 +1190,9 @@ class BattleSession(
         val hadPendingActivation = launchedBombActivations.remove(removed.id)?.also { it.cancel(false) } != null
         // 滑行中 / 未激活的泡在客户端处于 +192=0，须先补 state=1 再 state=0；
         // 遥控泡已由 op 139 激活，通常走不到这条分支，这里只作防御。
-        val needsActivationBeforeDetonation = removed.isMoving || hadPendingActivation
+        // 例外同 onBombHit：已截停在固定钉子格时不补 state=1，避免别人客户端瞬移到落点。
+        val hitPinTile = sim.board.isPinTileAt(removed.gridRow, removed.gridCol)
+        val needsActivationBeforeDetonation = (removed.isMoving || hadPendingActivation) && !hitPinTile
         if (broadcast) {
             if (needsActivationBeforeDetonation) {
                 broadcast(SetBombState(removed.id, state = 1))
