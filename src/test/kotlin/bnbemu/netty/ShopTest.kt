@@ -288,6 +288,19 @@ class ShopTest {
             bnbemu.data.ItemDefCatalog.find(it) == null
         }
         assertTrue(missingDefs.isEmpty(), "商城目录存在 op 60 缺失的 item_id：${missingDefs.take(10)} (共 ${missingDefs.size} 个)")
+
+        // 3. 水泡皮肤 (category 14) 定义名/商城 desc 必须是资源路径 BombDeco/Bomb%03d(param)，
+        //    通用名 Item/Bomb 在客户端无此资源，装备后当前水泡不生效 (2026-12-13 魔法阵泡泡实测)
+        val badBombs = bnbemu.data.ItemDefCatalog.DEFAULT_ITEMS
+            .filter { it.category == 14 && it.name != "BombDeco/Bomb%03d".format(it.param) }
+        assertTrue(badBombs.isEmpty(), "水泡定义名不是 BombDeco 资源路径：${badBombs.take(5)}")
+        val badShopBombs = ShopCatalogData.DEFAULT_ITEMS
+            .filter { it.category == 14 }
+            .filter { item ->
+                val def = bnbemu.data.ItemDefCatalog.find(item.itemId)
+                def == null || item.desc != def.name
+            }
+        assertTrue(badShopBombs.isEmpty(), "商城水泡 desc 与定义资源路径不一致：${badShopBombs.take(5)}")
     }
 
     @Test
