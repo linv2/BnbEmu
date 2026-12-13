@@ -397,4 +397,49 @@ class SetBomberEventTest {
             ch.finish()
         }
     }
+
+    @Test
+    fun testTankBombFromPinTileOp108NeverSendsState1() {
+        // 真机样本 2026-12-13: 骑坦克站在钉子格 (6,2) 发射, landing=(6,14) 墙边,
+        // 自己客户端本地撞钉立即 op108 早爆; 服务端若补 state=1, 别人客户端的飞行泡会被
+        // sub_534B18 瞬移到墙边落点再引爆且看不到飞行痕迹。钉子格只应发 state=0。
+        val cs = ClientSocket()
+        val ch = EmbeddedChannel(cs)
+        val room = Room.enter(Room(executor = ch.eventLoop()))
+        try {
+            val tester = PlayerService.registerProfile(PlayerProfile(userId = 1, username = "tester", charName = "tester"))
+            room.slots[0].assignHuman(tester.userId, cs)
+            room.mapId = MapCatalog.refByName("Camp01")!!.mapId
+            val battle = room.startGame()
+            assertTrue(battle.sim.board.isPinTileAt(3, 4), "Camp01 (3,4) 应为 PinGround01")
+            ch.outboundMessages().clear()
+
+            // origin 即钉子格 (3,4) -> landing=(3,7) dir=2
+            val bodyBuf = Unpooled.buffer()
+            with(SendPacketBase(bodyBuf)) {
+                Encode2(0); Encode1(0); Encode4(42)
+                Encode1(3); Encode1(4); Encode1(0)
+                Encode1(1 or BOMB_FLAG_LAUNCHED)
+                Encode1(3); Encode1(7); Encode1(2); Encode2(2000)
+            }
+            val rawBody = ByteArray(bodyBuf.readableBytes()).also { bodyBuf.readBytes(it) }
+            with(SetBomberEventReq) { Unpooled.wrappedBuffer(rawBody).handle(cs) }
+            val bombId = firstServerBombId
+            val bomb = awaitBomb(battle, bombId)
+            assertEquals(3, bomb.gridRow); assertEquals(4, bomb.gridCol, "服务端应截停在 origin 钉子格")
+            ch.outboundMessages().clear()
+
+            // 自己客户端本地撞钉 op108 (objId 未回填 0xFFFF, grid=origin 钉子格, delay=0)
+            assertTrue(battle.onBombHit(0xFFFF, 3, 4, 0))
+            val sent = ch.outboundMessages().toList().map { encode(it as PKT).toHexString() }
+            assertEquals(
+                listOf(encode(SetBombState(bombId, state = 0)).toHexString()),
+                sent,
+                "钉子格早爆绝不能先发 state=1 把别人客户端的泡瞬移到墙边落点"
+            )
+        } finally {
+            Room.leave()
+            ch.finish()
+        }
+    }
 }

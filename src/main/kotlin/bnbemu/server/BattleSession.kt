@@ -1049,9 +1049,14 @@ class BattleSession(
             return false
         }
         val hadPendingActivation = launchedBombActivations.remove(bomb.id)?.also { it.cancel(false) } != null
-        // 滑行中水泡或尚未激活的发射泡在客户端均处于 +192=0，飞镖命中或贴钉子踢泡发 op 108 时
+        // 滑行中水泡或尚未激活的发射泡在客户端均处于 +192=0，飞镖命中发 op 108 时
         // 客户端并未本地引爆，必须先于 state=0 补发 state=1（若客户端已本地早爆置 bomb+8=0，sub_534B18 会安全忽略）。
-        val needsActivationBeforeDetonation = bomb.isMoving || hadPendingActivation
+        // 例外：水泡已被截停在固定钉子格（如骑坦克站在钉子上发射，origin 即钉子格）时绝不能补 state=1——
+        // sub_534B18 会把其他客户端的飞行泡瞬移到 op139 的未截断落点（坦克朝向的墙边）再引爆，
+        // 且飞行痕迹被跳过；钉子格的泡在各客户端本地都有 +192 补偿激活（与 advanceBombs 兜底引爆同规则），
+        // 只发 state=0 即可在钉子格引爆。
+        val hitPinTile = sim.board.isPinTileAt(bomb.gridRow, bomb.gridCol)
+        val needsActivationBeforeDetonation = (bomb.isMoving || hadPendingActivation) && !hitPinTile
 
         val delay = delayMs.toLong().coerceIn(0, config.dartDetonationMaxDelayMs)
         dartDetonations[bomb.id] = DartDetonation(
