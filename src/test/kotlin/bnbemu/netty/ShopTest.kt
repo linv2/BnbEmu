@@ -297,18 +297,29 @@ class ShopTest {
         }
         assertTrue(missingDefs.isEmpty(), "商城目录存在 op 60 缺失的 item_id：${missingDefs.take(10)} (共 ${missingDefs.size} 个)")
 
-        // 3. 水泡皮肤 (category 14) 定义名/商城 desc 必须是资源路径 BombDeco/Bomb%03d(param)，
-        //    通用名 Item/Bomb 在客户端无此资源，装备后当前水泡不生效 (2026-12-13 魔法阵泡泡实测)
+        // 3. 水泡皮肤 (category 14) 对齐 Fish PopTag2010 目录：扩展款定义名/desc 为
+        //    BombDeco/Bomb%03d(param)；26 件基础款定义名保留通用名 Item/Bomb 且不进目录，
+        //    无图标隐藏样式同样只留定义；目录内水泡按 param 去重。
         val badBombs = bnbemu.data.ItemDefCatalog.DEFAULT_ITEMS
-            .filter { it.category == 14 && it.name != "BombDeco/Bomb%03d".format(it.param) }
+            .filter { it.category == 14 && it.name != "Item/Bomb" &&
+                it.name != "BombDeco/Bomb%03d".format(it.param) }
         assertTrue(badBombs.isEmpty(), "水泡定义名不是 BombDeco 资源路径：${badBombs.take(5)}")
-        val badShopBombs = ShopCatalogData.DEFAULT_ITEMS
-            .filter { it.category == 14 }
-            .filter { item ->
-                val def = bnbemu.data.ItemDefCatalog.find(item.itemId)
-                def == null || item.desc != def.name
-            }
-        assertTrue(badShopBombs.isEmpty(), "商城水泡 desc 与定义资源路径不一致：${badShopBombs.take(5)}")
+        val basicBombs = bnbemu.data.ItemDefCatalog.DEFAULT_ITEMS
+            .filter { it.category == 14 && it.name == "Item/Bomb" }
+        assertEquals(26, basicBombs.size, "基础款 Item/Bomb 水泡应为 26 件")
+        val hiddenStyles = setOf(6, 89, 90, 91, 92, 93, 94, 95, 96,
+            97, 99, 100, 107, 108, 109, 110, 121, 122, 126, 134)
+        val shopBubbles = ShopCatalogData.DEFAULT_ITEMS.filter { it.category == 14 }
+        val badShopBombs = shopBubbles.filter { item ->
+            val def = bnbemu.data.ItemDefCatalog.find(item.itemId)
+            def == null || def.name == "Item/Bomb" || def.param in hiddenStyles ||
+                item.desc != def.name
+        }
+        assertTrue(badShopBombs.isEmpty(), "商城水泡含基础/隐藏款或 desc 与定义不一致：${badShopBombs.take(5)}")
+        val bubbleParams = shopBubbles.mapNotNull {
+            bnbemu.data.ItemDefCatalog.find(it.itemId)?.param
+        }
+        assertEquals(bubbleParams.size, bubbleParams.toSet().size, "商城水泡 param 不应重复")
     }
 
     @Test

@@ -320,8 +320,20 @@ object ShopCatalogData {
      *    定义表图标名（Icon/ItemIDdeco_Cxxx）重复。cat19/12 的具体资源路径 desc 保留。
      * 原始英文表仍由 [loadBaseItems] 提供（buildBlock 往返基准用它）。
      */
+    // Fish PopTag2010 目录对齐：基础款水泡定义名 Item/Bomb 与无图标的隐藏样式
+    // 只保留定义（已购副本可用），不进商城目录；水泡按 param 去重。
+    private val hiddenBubbleStyles = setOf(6, 89, 90, 91, 92, 93, 94, 95, 96,
+        97, 99, 100, 107, 108, 109, 110, 121, 122, 126, 134)
+
     val DEFAULT_ITEMS: List<ShopItemEntry> by lazy {
+        val seenBubbleParams = mutableSetOf<Int>()
         loadBaseItems()
+            .filter { item ->
+                if (item.category != 14) return@filter true
+                val def = ItemDefCatalog.find(item.itemId) ?: return@filter true
+                def.name != "Item/Bomb" && def.param !in hiddenBubbleStyles &&
+                    seenBubbleParams.add(def.param)
+            }
             .map {
                 it.copy(
                     name = LocalChineseNames.item(it.name, it.desc, it.category, it.itemId),
