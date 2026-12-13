@@ -19,6 +19,7 @@ import bnbemu.domain.PlayerProfile
 import bnbemu.domain.UserItemEntry
 import bnbemu.packet.ClientStage
 import bnbemu.packet.user.DEFAULT_BAG_LEVEL
+import bnbemu.packet.user.inventoryEntries
 import bnbemu.packet.room.PracticeSetSlotAI
 import bnbemu.packet.shop.ShopVersion
 import bnbemu.server.Room
@@ -26,6 +27,13 @@ import bnbemu.server.bomber
 import bnbemu.service.PlayerService
 
 class ShopTest {
+
+    @Test
+    fun equippedBubbleKeepsCompositeSlotInOp198() {
+        // Fish/PopTag2010: 水泡装备槽 249 原样下发, %24=9 客户端认不出已装备水泡。
+        val entries = inventoryEntries(listOf(UserItemEntry(itemId = 930000608, equipSlot = 249)))
+        assertEquals(249, entries.single().slot)
+    }
 
     @Test
     fun testShopOpcodeBindings() {

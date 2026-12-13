@@ -3,6 +3,7 @@ package bnbemu.packet.user
 import bnbemu.data.ItemDefCatalog
 import bnbemu.domain.EQUIP_SLOTS_PER_GROUP
 import bnbemu.domain.EquipSlot
+import bnbemu.domain.ItemCategory
 import bnbemu.domain.UserItemEntry
 import bnbemu.netty.PKT
 import bnbemu.netty.SendPacketBase
@@ -98,7 +99,11 @@ private fun toInventoryPacketEntry(item: UserItemEntry): UserInventoryEntry {
     return if (item.isEquipped) {
         UserInventoryEntry(
             itemId = item.itemId,
-            slot = item.equipSlot!! % EQUIP_SLOTS_PER_GROUP,
+            // 水泡 (category 14) 例外: Fish/PopTag2010 发复合槽原值 249=10*24+9,
+            // %24 转子槽 9 客户端认不出已装备水泡, 预览与局内都回落默认;
+            // 其余装备保持子槽 (背景 220->4 已实测可用)。
+            slot = if (def?.category == ItemCategory.BOMB) item.equipSlot!!
+                   else item.equipSlot!! % EQUIP_SLOTS_PER_GROUP,
             param = item.count.coerceAtLeast(1),
             token = def?.name ?: "",
             status = 255,
