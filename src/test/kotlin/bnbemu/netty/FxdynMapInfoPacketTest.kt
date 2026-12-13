@@ -137,7 +137,9 @@ class FxdynMapInfoPacketTest {
     fun `改 records 会同步改变下发字节与 mapId 派生`() {
         val text = FxdynMapInfo.readSourceText()
         val original = FxdynMapInfo.parseRecords(text)
-        assertArrayEquals(FxdynMapInfo.plain, FxdynMapInfo.serializePlain(original), "解析→序列化须往返一致")
+        // records 下发前把 sort_order 修正为客户端 fx 下标（选图人数显示），
+        // 故明文与 records 往返一致，与 JSON 原始 sort_order 不再逐字节相同。
+        assertArrayEquals(FxdynMapInfo.plain, FxdynMapInfo.serializePlain(FxdynMapInfo.records), "records→序列化须往返一致")
 
         // 表扩展后 flag==0 下标 176 已不是 Cemetery04，图名从同一份 records 派生
         val mapId = 176

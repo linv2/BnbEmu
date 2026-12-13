@@ -133,9 +133,7 @@ object MapCatalog {
     // MonRobot/MonSeal/MonTurtle/MonUnlimited/Tomb/Zombie 共 125 条），顺序表
     // 随之换 Fish 版：Village10 下标 166（EN）→285（Fish），2026-12-12 真机
     // 按 EN 下标下发弹无效地图复发后修正。前 67 条（Bonus..Ice）下标不变。
-    private val clientFxMapOrder: List<String> by lazy {
-        DataResource.text("data/client_fx_map_order.txt").lines().map { it.trim() }.filter { it.isNotEmpty() }
-    }
+    private val clientFxMapOrder: List<String> get() = FxdynMapInfo.clientFxMapOrder
 
     /** 地图名 → 客户端本地 fx 下标（op112 themeId）；本地无此图返回 null。 */
     fun clientFxThemeId(mapName: String): Int? =

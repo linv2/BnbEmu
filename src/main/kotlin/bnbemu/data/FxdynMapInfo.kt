@@ -59,8 +59,32 @@ data class FxdynRecord(
 )
 
 object FxdynMapInfo {
-    /** 342 条记录，顺序即协议。进程内只解析一次，改 JSON 后重启生效。 */
-    val records: List<FxdynRecord> by lazy { parseRecords(readSourceText()) }
+    /**
+     * 客户端 fx.idd 内 Map 条目顺序（298 条，Fish 对齐版）：记录的 sort_order
+     * 实际是这张本地表的下标（fx_map_index），客户端选图界面按它取本地地图
+     * 模板显示人数/等级，op112 也按它比对图名。
+     */
+    val clientFxMapOrder: List<String> by lazy {
+        DataResource.text("data/client_fx_map_order.txt").lines().map { it.trim() }.filter { it.isNotEmpty() }
+    }
+
+    private val clientFxIndex: Map<String, Int> by lazy {
+        clientFxMapOrder.withIndex().associate { (i, name) -> name to i }
+    }
+
+    /**
+     * 924 条记录，顺序即协议。进程内只解析一次，改 JSON 后重启生效。
+     *
+     * sort_order 在此统一修正为客户端 fx 下标：扩充表 JSON 里写的是扩充集
+     * （746 张）下标，与客户端本地表（298 条）对不上，选图界面按它查模板
+     * 导致人数全错、204 张图下标还越界（2026-12-13 真机反馈）。
+     * 客户端本地没有的图保留原值（开局会被拒绝，见 StartGameReq）。
+     */
+    val records: List<FxdynRecord> by lazy {
+        parseRecords(readSourceText()).map { r ->
+            clientFxIndex[r.name]?.let { r.copy(sortOrder = it) } ?: r
+        }
+    }
 
     /** u16 count + 逐条记录；长度随 records 变化（抓包基准 24111 B）。 */
     val plain: ByteArray by lazy { serializePlain(records) }

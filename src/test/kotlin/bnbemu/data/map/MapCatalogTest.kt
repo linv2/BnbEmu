@@ -129,4 +129,19 @@ class MapCatalogTest {
         assertEquals(291, MapCatalog.clientFxThemeId("Wriggle05"))
         assertNull(MapCatalog.clientFxThemeId("NoSuchMap99"))
     }
+
+    @Test
+    fun `op210 记录 sort_order 即客户端 fx 下标`() {
+        // 选图界面按 sort_order 查本地地图模板显示人数：扩充表 JSON 里写的是
+        // 扩充集下标，下发前必须修正为客户端 fx 下标，否则人数全错
+        // （2026-12-13 真机反馈，如 Factory07 应 49 而非 148、Village10 应 285 而非 705）。
+        val byName = bnbemu.data.FxdynMapInfo.records.associateBy { it.name }
+        assertEquals(22, byName.getValue("Camp08").sortOrder)
+        assertEquals(49, byName.getValue("Factory07").sortOrder)
+        assertEquals(285, byName.getValue("Village10").sortOrder)
+        for (r in bnbemu.data.FxdynMapInfo.records) {
+            val idx = MapCatalog.clientFxThemeId(r.name) ?: continue
+            assertEquals(idx, r.sortOrder, "${r.name} 的 sort_order 应为客户端 fx 下标")
+        }
+    }
 }
