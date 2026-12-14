@@ -210,4 +210,31 @@ class BattleUdpBridgeTest {
         BattleUdpBridge.noteHumanBattleFrame(nowMs = 102_000L, userId = 10002)
         assertFalse(BattleUdpBridge.needsNatFallbackFor(10002, nowMs = 103_000L))
     }
+
+    @Test
+    fun `china udp channel must not overwrite handshake fallback channel`() {
+        // HandlerRouterUDP 同时绑 3839/4849，4849 的 channelActive 后触发；
+        // 兜底出口被覆盖成 4849 时异地客户端丢弃补发帧（2026-12-14 实测）。
+        val group = io.netty.channel.MultiThreadIoEventLoopGroup(1, io.netty.channel.nio.NioIoHandler.newFactory())
+        try {
+            fun bind(port: Int) = io.netty.bootstrap.Bootstrap()
+                .group(group)
+                .channel(io.netty.channel.socket.nio.NioDatagramChannel::class.java)
+                .handler(object : io.netty.channel.ChannelInboundHandlerAdapter() {})
+                .bind(port).sync().channel()
+            val handshake = bind(BattleUdpBridge.handshakePort)
+            val china = bind(4849)
+            try {
+                assertTrue(BattleUdpBridge.registerHandshakeChannel(handshake))
+                assertEquals(3839, BattleUdpBridge.handshakeChannelPort)
+                assertFalse(BattleUdpBridge.registerHandshakeChannel(china))
+                assertEquals(3839, BattleUdpBridge.handshakeChannelPort)
+            } finally {
+                handshake.close().sync()
+                china.close().sync()
+            }
+        } finally {
+            group.shutdownGracefully().sync()
+        }
+    }
 }

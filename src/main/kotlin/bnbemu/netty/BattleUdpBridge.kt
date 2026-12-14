@@ -268,13 +268,27 @@ object BattleUdpBridge : SimpleChannelInboundHandler<DatagramPacket>() {
     @Volatile
     private var handshakeChannel: Channel? = null
 
+    /** 当前兜底出口的本地端口（测试/日志核对用，应恒为 handshakePort）。 */
+    val handshakeChannelPort: Int?
+        get() = (handshakeChannel?.localAddress() as? InetSocketAddress)?.port
+
     /** 最近一次收到真人局内帧（3840+）的时刻；0 = 本局从未收到。 */
     @Volatile
     var lastHumanBattleFrameAtMs: Long = 0L
         private set
 
-    fun registerHandshakeChannel(ch: Channel) {
+    /**
+     * 登记 3839 握手通道为 NAT 兜底出口。HandlerRouterUDP 同时绑 3839 与
+     * 4849（china），channelActive 先后触发：2026-12-14 实测 4849 后注册
+     * 覆盖了 3839，兜底帧实际从 4849 发出，异地客户端 NAT/对端注册只认
+     * 3839 来源而丢弃（linv2/aaa 两局 aaa 帧只到 3839、PeerHelp 求助
+     * slot0），表现为概率性一方看不到对方移动。只认 handshakePort。
+     */
+    fun registerHandshakeChannel(ch: Channel): Boolean {
+        val port = (ch.localAddress() as? InetSocketAddress)?.port
+        if (port != handshakePort) return false
         handshakeChannel = ch
+        return true
     }
 
     /**
