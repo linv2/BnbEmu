@@ -26,9 +26,9 @@ Requires JDK 17+ and Maven 3.9+. Run under project directory:
 mvn compile exec:java
 ```
 
-The client needs to be built in real-time via the launcher, or build from resource using tool scripts. 
+`resource/` now contains only the server-used subset (fx/Map, fx/Attr, fx/ObjectTable, fx/TileInfo), vendored directly in this repo; the former git submodule was removed. Building a full client from resource is no longer supported here.
 
-新版客户端需要通过启动器实时构建，或者用工具脚本从resource目录构建。
+`resource/` 现在只保留服务端实际读取的子集（fx/Map、fx/Attr、fx/ObjectTable、fx/TileInfo），直接纳入本仓库，原 git 子模块已移除；此处不再支持从 resource 构建完整客户端。
 
 ## Additional Information
 
