@@ -364,5 +364,38 @@ class RoomLifecycleTest {
             ch.finishAndReleaseAll()
         }
     }
+
+    @Test
+    fun `select bomber sends op20 to self and op105 to everyone`() {
+        // 自己画面角色由本机 CUDI（op 20 第 12 栏）决定，他人靠 op 105 槽位
+        // 广播：只发 op 105 时他人看到换角、自己没换。选自己槽必须先给自己
+        // 补 op 20，再向全房广播 op 105；房主不应收到 op 20。
+        val (ch, cs) = newClient(9720, "select_owner")
+        val (guestCh, guestCs) = newClient(9721, "select_guest")
+        try {
+            with(CreateSessionReq) { Unpooled.wrappedBuffer(createSessionPayload("SelectRoom")).handle(cs) }
+            val room = Room.current!!
+            room.post { room.joinHuman(requireNotNull(guestCs.player), guestCs, 1, listOf(5)) }
+            fun drainOps(channel: EmbeddedChannel): List<Int> {
+                val ops = mutableListOf<Int>()
+                while (true) {
+                    val pkt = channel.readOutbound<PKT>() ?: break
+                    ops += OpcodeManager.getSendOp(pkt::class.java)
+                }
+                return ops
+            }
+            drainOps(ch); drainOps(guestCh)
+
+            val payload = byteArrayOf((1 xor 0x5A).toByte(), (6 xor 0x5A).toByte())
+            with(SelectBomberReq) { Unpooled.wrappedBuffer(payload).handle(guestCs) }
+
+            assertEquals(listOf(20, 105), drainOps(guestCh), "自己必须先收到 op20 更新 CUDI，再收到 op105")
+            assertEquals(listOf(105), drainOps(ch), "他人只收到 op105 槽位广播")
+            assertEquals(6, PlayerService.findByUserId(9721)?.bomber)
+        } finally {
+            guestCh.finishAndReleaseAll()
+            ch.finishAndReleaseAll()
+        }
+    }
 }
 

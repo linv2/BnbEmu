@@ -4,9 +4,11 @@ import bnbemu.domain.CharacterRules
 import bnbemu.netty.Decode1
 import bnbemu.netty.PKTHandler
 import bnbemu.packet.room.SlotBomber
+import bnbemu.packet.user.UserDynamicInfo
 import bnbemu.server.Room
 import bnbemu.server.bomber
 import bnbemu.service.PlayerService
+import bnbemu.service.lucci
 import bnbemu.service.player
 
 // ============================================================================
@@ -55,6 +57,25 @@ val SelectBomberReq = PKTHandler { c ->
         PlayerService.selectBomber(player.userId, effectiveBomber)
     }
     room?.slots?.getOrNull(slotIdx)?.bomber = effectiveBomber
+
+    // 自己的角色在客户端有两份存储：房间槽位头像（op 105 广播，他人靠它看到
+    // 换角）与本机 CUDI 当前角色（op 20 第 12 栏，自己画面/名片/op 73 上报
+    // 都从它取）。只发 op 105 时他人看到新角色、自己画面仍是旧角色，且之后
+    // op 73 还会把旧值报回来洗档案。选自己槽时先给自己补 op 20（整包快照，
+    // 必须带真实 Lucci/等级/战绩，见 UserDynamicInfo 注释），再广播 op 105；
+    // 与 !char 命令的下发顺序一致。给 AI/Bot 槽换角不发（不是自己的 CUDI）。
+    if (player != null && isOwnSlot && effectiveBomber in 0..31) {
+        c.send(
+            UserDynamicInfo(
+                bomber = effectiveBomber,
+                level = player.level,
+                lucci = c.lucci,
+                win = player.win,
+                lose = player.lose,
+                draw = player.draw,
+            ),
+        )
+    }
 
     val pkt = SlotBomber(slotIdx, effectiveBomber)
     if (room != null && room.uniqueClients.any()) {
