@@ -386,11 +386,16 @@ class RoomLifecycleTest {
             }
             drainOps(ch); drainOps(guestCh)
 
-            val payload = byteArrayOf((1 xor 0x5A).toByte(), (6 xor 0x5A).toByte())
+            // 真实客户端载荷第一字节是本地玩家序号：客人坐在 slot1 点击自己
+            // 角色时发 E1(0)，不是 E1(1)。旧逻辑当房间槽号改了房主 slot0。
+            val hostBomberBefore = room.slots[0].bomber.toInt()
+            val payload = byteArrayOf((0 xor 0x5A).toByte(), (6 xor 0x5A).toByte())
             with(SelectBomberReq) { Unpooled.wrappedBuffer(payload).handle(guestCs) }
 
             assertEquals(listOf(20, 105), drainOps(guestCh), "自己必须先收到 op20 更新 CUDI，再收到 op105")
             assertEquals(listOf(105), drainOps(ch), "他人只收到 op105 槽位广播")
+            assertEquals(6, room.slots[1].bomber.toInt(), "客人自己的 slot1 必须换角")
+            assertEquals(hostBomberBefore, room.slots[0].bomber.toInt(), "房主 slot0 不得被客人改掉")
             assertEquals(6, PlayerService.findByUserId(9721)?.bomber)
         } finally {
             guestCh.finishAndReleaseAll()
