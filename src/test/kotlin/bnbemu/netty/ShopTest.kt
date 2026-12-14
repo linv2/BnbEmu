@@ -36,6 +36,18 @@ class ShopTest {
     }
 
     @Test
+    fun op198BagBeforeEquippedAndFishExpireDuration() {
+        // Fish: 背包(255)先、已装备最后; expire=Encode4(0)x2, duration=2400000。
+        val entries = inventoryEntries(listOf(
+            UserItemEntry(itemId = 930000310, equipSlot = 249),
+            UserItemEntry(itemId = 10008, equipSlot = null),
+        ))
+        assertEquals(listOf(255, 249), entries.map { it.slot })
+        assertEquals(2400000, entries.last().duration)
+        assertEquals(listOf(0x96, 0xCA, 0x53, 0x95), entries.last().expireDate.take(4).map { it.toInt() and 0xFF })
+    }
+
+    @Test
     fun testShopOpcodeBindings() {
         val recv315 = OpcodeManager.recvOps[315]
         val recv317 = OpcodeManager.recvOps[317]

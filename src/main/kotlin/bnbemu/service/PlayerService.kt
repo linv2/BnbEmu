@@ -272,7 +272,9 @@ object PlayerService {
             val removedFromBag = linkedSetOf<Int>()
             val inv = profile.mutableInventory
 
-            for (change in changes) {
+            // Fish: 同批 (装备槽,item)+(255,item) 装备胜出与顺序无关, 先剔除被装备的 255 条目
+            val equippedIds = changes.filter { it.equipSlot != EquipSlot.BAG && it.itemId != 0 }.map { it.itemId }.toSet()
+            for (change in changes.filterNot { it.equipSlot == EquipSlot.BAG && it.itemId in equippedIds }) {
                 if (change.itemId == 0) continue
                 if (change.equipSlot == EquipSlot.BAG) {
                     val equippedIdx = inv.indexOfFirst {

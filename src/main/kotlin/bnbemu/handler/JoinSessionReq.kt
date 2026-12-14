@@ -134,6 +134,12 @@ val JoinSessionReq = PKTHandler { c ->
         SessionList(liveSessionEntries()),
         ChatSystemNotice(CHANNEL_OPEN_SOURCE_NOTICE),
     )
+    // Fish: 每件已拥有物品先发 op274 建背包向量, 再发真实 op198;
+    // 缺 op274 时 op198 EquipItem 的 FindOwnedItemById 找不到水泡等非可穿戴类, 整条丢弃。
+    rawInventory.filter { it.itemId != 0 }.forEach {
+        c send UserItemUpdate(slotType = 0, itemId = it.itemId, quantity = it.count.coerceAtLeast(1))
+    }
+    c send UserInventory(listOf(inventory, inventory))
     if (debugMode) {
         c.send(ChatMessage(SYSTEM_CHAT_SENDER, "发送 !help 查看调试命令"))
     }

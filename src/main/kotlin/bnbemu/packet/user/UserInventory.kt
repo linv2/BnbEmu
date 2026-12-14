@@ -44,9 +44,10 @@ import bnbemu.codec.encodeName
 //      - 若未装备 (返回 NULL): 走 0x005CE6BD 显示带购买提示的灰色按钮。
 // ============================================================================
 
+// Fish/PopTag2010: expire = Encode4(0)+Encode4(0) (裸抓包常量会被解成假 OLE 日期)
 val DEFAULT_EXPIRE_DATE: ByteArray = byteArrayOf(
-    0x88.toByte(), 0x95.toByte(), 0xAE.toByte(), 0x63.toByte(),
-    0xD6.toByte(), 0x2C.toByte(), 0xC4.toByte(), 0x91.toByte()
+    0x96.toByte(), 0xCA.toByte(), 0x53.toByte(), 0x95.toByte(),
+    0x96.toByte(), 0xCA.toByte(), 0x53.toByte(), 0x95.toByte()
 )
 
 class UserInventoryEntry(
@@ -55,7 +56,7 @@ class UserInventoryEntry(
     val param: Int = 1,
     val token: String = "",
     val expireDate: ByteArray = DEFAULT_EXPIRE_DATE,
-    val duration: Int = 240000,
+    val duration: Int = 2400000,
     val status: Int = 255,
 ) {
     fun Encode(p: SendPacketBase) {
@@ -136,5 +137,5 @@ fun inventoryEntries(
     val valid = inventory.filter { it.itemId != 0 }
     val equipped = valid.filter { it.isEquipped }.map { toInventoryPacketEntry(it) }
     val bag = valid.filter { !it.isEquipped }.map { toInventoryPacketEntry(it) }
-    return equipped + bag
+    return bag + equipped  // Fish: 背包先建向量, 已装备最后 (FindOwnedItemById 闸门)
 }
